@@ -275,7 +275,20 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Margin="0,2,6,0" CornerRadius="8,8,0,0" Padding="3,2,3,0">
+                                    <Border x:Name="GroupContainerBorder"
+                                            Margin="0,2,6,0"
+                                            CornerRadius="8,8,0,0"
+                                            Padding="3,2,3,0"
+                                            AllowDrop="True"
+                                            RenderTransformOrigin="0.5,0.5"
+                                            DragEnter="GroupContainer_DragEnter"
+                                            DragLeave="GroupContainer_DragLeave"
+                                            DragOver="GroupContainer_DragOver"
+                                            Drop="GroupContainer_Drop"
+                                            Tag="{Binding}">
+                                        <Border.RenderTransform>
+                                            <ScaleTransform ScaleX="1" ScaleY="1"/>
+                                        </Border.RenderTransform>
                                         <Border.Background>
                                             <SolidColorBrush Color="{Binding ColorHex}" Opacity="0.10"/>
                                         </Border.Background>
@@ -288,12 +301,20 @@
                                             <Border CornerRadius="10" Padding="8,3" Margin="2,0,4,4" Cursor="Hand"
                                                     VerticalAlignment="Center"
                                                     AllowDrop="True"
+                                                    PreviewMouseLeftButtonDown="GroupPill_PreviewMouseLeftButtonDown"
+                                                    MouseMove="GroupPill_MouseMove"
+                                                    MouseLeftButtonUp="GroupPill_MouseLeftButtonUp"
+                                                    DragEnter="GroupPill_DragEnter"
+                                                    DragLeave="GroupPill_DragLeave"
                                                     DragOver="GroupPill_DragOver"
                                                     Drop="GroupPill_Drop"
-                                                    MouseLeftButtonDown="GroupPill_Click" Tag="{Binding}"
-                                                    ToolTip="Tıkla: Grubu Katla/Aç | Sekme Sürükle: Gruba Al | Sağ Tık: Düzenle/Sil">
+                                                    Tag="{Binding}"
+                                                    ToolTip="Tıkla: Grubu Katla/Aç | Sürükle: Grubu Taşı | Sekme Bırak: Gruba Al | Sağ Tık: Menü">
                                                 <Border.ContextMenu>
                                                     <ContextMenu>
+                                                        <MenuItem Header="⬅️ Sola Taşı" Click="GroupMenuMoveLeft_Click" Tag="{Binding}"/>
+                                                        <MenuItem Header="➡️ Sağa Taşı" Click="GroupMenuMoveRight_Click" Tag="{Binding}"/>
+                                                        <Separator/>
                                                         <MenuItem Header="✏️ Grubu Düzenle (Ad / Renk)" Click="GroupMenuEdit_Click" Tag="{Binding}"/>
                                                         <MenuItem Header="Grubu Katla / Aç" Click="GroupMenuToggleCollapse_Click" Tag="{Binding}"/>
                                                         <MenuItem Header="Grubu Sil (Sekmeleri Genel'e Taşı)" Click="GroupMenuDelete_Click" Tag="{Binding}"/>
@@ -445,6 +466,25 @@
                                             </ItemsControl>
                                         </StackPanel>
                                     </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsDragging}" Value="True">
+                                            <Setter TargetName="GroupContainerBorder" Property="Opacity" Value="0.38"/>
+                                            <Setter TargetName="GroupContainerBorder" Property="RenderTransform">
+                                                <Setter.Value>
+                                                    <ScaleTransform ScaleX="0.96" ScaleY="0.96"/>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsDragTarget}" Value="True">
+                                            <Setter TargetName="GroupContainerBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                            <Setter TargetName="GroupContainerBorder" Property="BorderThickness" Value="4,3,1,0"/>
+                                            <Setter TargetName="GroupContainerBorder" Property="RenderTransform">
+                                                <Setter.Value>
+                                                    <ScaleTransform ScaleX="1.03" ScaleY="1.03"/>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -1636,30 +1676,69 @@
 
         <!-- GRUP OLUŞTURMA MODALI -->
         <Grid x:Name="GroupModalOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
-            <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="10" Width="360" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
+            <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="12" Width="450" Padding="20" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,12">
                         <Button DockPanel.Dock="Right" Style="{StaticResource IconToolButton}" Content="✕" Click="BtnCloseGroupModal_Click"/>
-                        <TextBlock x:Name="GroupModalTitleText" Text="Yeni Çalışma Grubu" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="GroupModalTitleText" Text="Yeni Çalışma Grubu" FontSize="15.5" FontWeight="Bold" VerticalAlignment="Center"/>
                     </DockPanel>
-                    <TextBlock Text="Grup Adı:" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                    <TextBox x:Name="GroupNameTextBox" Tag="Örn: Proje X, Finans, Müzik..." Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Padding="8,6" Margin="0,0,0,12"/>
+
+                    <!-- Hazır Grup Listesi (Tek Tıkla Hızlı Seçim) -->
+                    <StackPanel x:Name="PresetGroupsSection" Margin="0,0,0,14">
+                        <TextBlock Text="⚡ Hazır Gruplardan Hızlı Seç (tek tıkla eklenir):" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+                        <ItemsControl x:Name="PresetGroupsItemsControl">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Click="BtnQuickPresetGroup_Click" Tag="{Binding}" Cursor="Hand" BorderThickness="0" Padding="0" Margin="0,0,6,6" Opacity="{Binding ChipOpacity}" ToolTip="Tıklayarak bu grubu hemen oluşturun / seçin">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="PresetPill" CornerRadius="12" Padding="10,5" BorderThickness="1">
+                                                    <Border.Background>
+                                                        <SolidColorBrush Color="{Binding ColorHex}" Opacity="0.22"/>
+                                                    </Border.Background>
+                                                    <Border.BorderBrush>
+                                                        <SolidColorBrush Color="{Binding ColorHex}"/>
+                                                    </Border.BorderBrush>
+                                                    <TextBlock Text="{Binding DisplayLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="PresetPill" Property="Opacity" Value="0.82"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Border Height="1" Background="{DynamicResource BorderBrushSubtle}" Margin="0,8,0,0"/>
+                    </StackPanel>
+
+                    <TextBlock x:Name="CustomGroupSectionLabel" Text="✏️ Veya Kendi Özel Grubunuzu Oluşturun:" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                    <TextBox x:Name="GroupNameTextBox" Tag="Grup adı yazın (örn: Proje X, STM32, Müşteri...)" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Padding="9,7" Margin="0,0,0,12" KeyDown="GroupNameTextBox_KeyDown"/>
                     <TextBlock Text="Renk Seçin:" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
-                    <UniformGrid Columns="6" Margin="0,0,0,14">
-                        <Button Width="36" Height="28" Margin="3" Background="#00B37E" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#00B37E" Click="BtnPickGroupColor_Click" ToolTip="Zümrüt"/>
-                        <Button Width="36" Height="28" Margin="3" Background="#0284C7" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#0284C7" Click="BtnPickGroupColor_Click" ToolTip="Okyanus"/>
-                        <Button Width="36" Height="28" Margin="3" Background="#4F46E5" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#4F46E5" Click="BtnPickGroupColor_Click" ToolTip="İndigo"/>
-                        <Button Width="36" Height="28" Margin="3" Background="#7C3AED" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#7C3AED" Click="BtnPickGroupColor_Click" ToolTip="Mor"/>
-                        <Button Width="36" Height="28" Margin="3" Background="#DB2777" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#DB2777" Click="BtnPickGroupColor_Click" ToolTip="Pembe"/>
-                        <Button Width="36" Height="28" Margin="3" Background="#E11D48" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#E11D48" Click="BtnPickGroupColor_Click" ToolTip="Kırmızı"/>
-                        <Button Width="36" Height="28" Margin="3" Background="#EA580C" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#EA580C" Click="BtnPickGroupColor_Click" ToolTip="Turuncu"/>
-                        <Button Width="36" Height="28" Margin="3" Background="#D97706" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#D97706" Click="BtnPickGroupColor_Click" ToolTip="Amber"/>
-                        <Button Width="36" Height="28" Margin="3" Background="#CA8A04" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#CA8A04" Click="BtnPickGroupColor_Click" ToolTip="Altın"/>
-                        <Button Width="36" Height="28" Margin="3" Background="#65A30D" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#65A30D" Click="BtnPickGroupColor_Click" ToolTip="Limon"/>
-                        <Button Width="36" Height="28" Margin="3" Background="#0891B2" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#0891B2" Click="BtnPickGroupColor_Click" ToolTip="Camgöbeği"/>
-                        <Button Width="36" Height="28" Margin="3" Background="#475569" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#475569" Click="BtnPickGroupColor_Click" ToolTip="Çelik"/>
+                    <UniformGrid Columns="6" Margin="0,0,0,12">
+                        <Button Width="48" Height="28" Margin="3" Background="#00B37E" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#00B37E" Click="BtnPickGroupColor_Click" ToolTip="Zümrüt"/>
+                        <Button Width="48" Height="28" Margin="3" Background="#0284C7" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#0284C7" Click="BtnPickGroupColor_Click" ToolTip="Okyanus"/>
+                        <Button Width="48" Height="28" Margin="3" Background="#4F46E5" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#4F46E5" Click="BtnPickGroupColor_Click" ToolTip="İndigo"/>
+                        <Button Width="48" Height="28" Margin="3" Background="#7C3AED" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#7C3AED" Click="BtnPickGroupColor_Click" ToolTip="Mor"/>
+                        <Button Width="48" Height="28" Margin="3" Background="#DB2777" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#DB2777" Click="BtnPickGroupColor_Click" ToolTip="Pembe"/>
+                        <Button Width="48" Height="28" Margin="3" Background="#E11D48" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#E11D48" Click="BtnPickGroupColor_Click" ToolTip="Kırmızı"/>
+                        <Button Width="48" Height="28" Margin="3" Background="#EA580C" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#EA580C" Click="BtnPickGroupColor_Click" ToolTip="Turuncu"/>
+                        <Button Width="48" Height="28" Margin="3" Background="#D97706" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#D97706" Click="BtnPickGroupColor_Click" ToolTip="Amber"/>
+                        <Button Width="48" Height="28" Margin="3" Background="#CA8A04" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#CA8A04" Click="BtnPickGroupColor_Click" ToolTip="Altın"/>
+                        <Button Width="48" Height="28" Margin="3" Background="#65A30D" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#65A30D" Click="BtnPickGroupColor_Click" ToolTip="Limon"/>
+                        <Button Width="48" Height="28" Margin="3" Background="#0891B2" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#0891B2" Click="BtnPickGroupColor_Click" ToolTip="Camgöbeği"/>
+                        <Button Width="48" Height="28" Margin="3" Background="#475569" BorderBrush="White" BorderThickness="1" Cursor="Hand" Tag="#475569" Click="BtnPickGroupColor_Click" ToolTip="Çelik"/>
                     </UniformGrid>
-                    <Border x:Name="SelectedGroupColorPreview" Height="6" CornerRadius="3" Background="#00B37E" Margin="0,0,0,12"/>
+                    <Border x:Name="SelectedGroupColorPreview" Height="6" CornerRadius="3" Background="#00B37E" Margin="0,0,0,10"/>
+                    <CheckBox x:Name="ChkMoveActiveTabToNewGroup" Content="Aktif sekmeyi yeni gruba taşı" IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" Margin="0,0,0,12"/>
                     <Button x:Name="BtnSaveGroup" Content="Kaydet" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" Padding="10,8" FontWeight="SemiBold" Cursor="Hand" Click="BtnSaveGroup_Click"/>
                 </StackPanel>
             </Border>

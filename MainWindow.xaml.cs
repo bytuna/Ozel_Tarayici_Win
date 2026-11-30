@@ -57,6 +57,25 @@ public partial class MainWindow : Window
     private bool _isFindSessionActive;
     private Point _noteDragStartPoint;
     private Point _tabDragStartPoint;
+    private Point _groupDragStartPoint;
+    private TabGroup? _groupDragCandidate;
+    private bool _groupDragStarted;
+
+    private static readonly (string Icon, string Name, string ColorHex)[] PresetGroupCatalog =
+    [
+        ("💼", "İş", "#0284C7"),
+        ("🔧", "Elektronik", "#00B37E"),
+        ("💻", "Yazılım", "#4F46E5"),
+        ("🔬", "Araştırma", "#0891B2"),
+        ("📁", "Projeler", "#7C3AED"),
+        ("🛒", "Alışveriş", "#EA580C"),
+        ("💰", "Finans", "#CA8A04"),
+        ("📚", "Eğitim", "#65A30D"),
+        ("🎬", "Medya", "#E11D48"),
+        ("💬", "Sosyal", "#DB2777"),
+        ("🏠", "Kişisel", "#D97706"),
+        ("⚡", "Acil", "#475569")
+    ];
     private SavedPasswordItem? _pendingCapturedPassword;
     private SavedPasswordItem? _editingPasswordItem;
     private StickyNoteItem? _editingNoteItem;
@@ -1839,12 +1858,96 @@ public partial class MainWindow : Window
         }
     }
 
-    private void GroupPill_Click(object sender, MouseButtonEventArgs e)
+    private void ClearAllGroupDragStates()
+    {
+        foreach (var g in _groups)
+        {
+            g.IsDragging = false;
+            g.IsDragTarget = false;
+        }
+    }
+
+    private void MoveGroupToIndex(TabGroup sourceGroup, int targetIndex)
+    {
+        var oldIdx = _groups.IndexOf(sourceGroup);
+        if (oldIdx < 0) return;
+
+        var clampedTarget = Math.Clamp(targetIndex, 0, _groups.Count - 1);
+        if (oldIdx == clampedTarget) return;
+
+        _groups.Move(oldIdx, clampedTarget);
+        SortTabsByGroup();
+        RefreshTabBarVisibility();
+        SaveCurrentSessionState();
+    }
+
+    private void GroupMenuMoveLeft_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem mi && mi.Tag is TabGroup group)
+        {
+            var idx = _groups.IndexOf(group);
+            if (idx > 0) MoveGroupToIndex(group, idx - 1);
+        }
+    }
+
+    private void GroupMenuMoveRight_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem mi && mi.Tag is TabGroup group)
+        {
+            var idx = _groups.IndexOf(group);
+            if (idx >= 0 && idx < _groups.Count - 1) MoveGroupToIndex(group, idx + 1);
+        }
+    }
+
+    private void GroupPill_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (sender is FrameworkElement fe && fe.Tag is TabGroup group)
         {
+            _groupDragStartPoint = e.GetPosition(this);
+            _groupDragCandidate = group;
+            _groupDragStarted = false;
+        }
+    }
+
+    private void GroupPill_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _groupDragCandidate is null || _groupDragStarted)
+            return;
+
+        var pos = e.GetPosition(this);
+        var diff = _groupDragStartPoint - pos;
+        if (Math.Abs(diff.X) > SystemParameters.MinimumHorizontalDragDistance ||
+            Math.Abs(diff.Y) > SystemParameters.MinimumVerticalDragDistance)
+        {
+            if (sender is FrameworkElement fe && fe.Tag is TabGroup group && group == _groupDragCandidate)
+            {
+                _groupDragStarted = true;
+                group.IsDragging = true;
+                try
+                {
+                    DragDrop.DoDragDrop(fe, group, DragDropEffects.Move);
+                }
+                finally
+                {
+                    ClearAllGroupDragStates();
+                    _groupDragCandidate = null;
+                }
+            }
+        }
+    }
+
+    private void GroupPill_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_groupDragStarted &&
+            _groupDragCandidate is not null &&
+            sender is FrameworkElement fe &&
+            fe.Tag is TabGroup group &&
+            group == _groupDragCandidate)
+        {
             ToggleGroupCollapse(group);
         }
+        _groupDragCandidate = null;
+        _groupDragStarted = false;
     }
 
     private void GroupMenuToggleCollapse_Click(object sender, RoutedEventArgs e)
@@ -2551,6 +2654,17 @@ public partial class MainWindow : Window
 
     private void TabItem_DragEnter(object sender, DragEventArgs e)
     {
+        if (e.Data.GetData(typeof(TabGroup)) is TabGroup sourceGroup &&
+            sender is FrameworkElement gfe && gfe.DataContext is BrowserTabItem tTab && !tTab.IsIncognito)
+        {
+            var parentGroup = _groups.FirstOrDefault(g => g.Id == tTab.GroupId);
+            if (parentGroup is not null && parentGroup != sourceGroup)
+            {
+                foreach (var g in _groups) g.IsDragTarget = g == parentGroup;
+            }
+            return;
+        }
+
         if (e.Data.GetData(typeof(BrowserTabItem)) is BrowserTabItem sourceTab &&
             sender is FrameworkElement fe && fe.DataContext is BrowserTabItem targetTab &&
             sourceTab != targetTab &&
@@ -2570,6 +2684,20 @@ public partial class MainWindow : Window
 
     private void TabItem_DragOver(object sender, DragEventArgs e)
     {
+        if (e.Data.GetDataPresent(typeof(TabGroup)))
+        {
+            if (sender is FrameworkElement fe && fe.DataContext is BrowserTabItem tTab && !tTab.IsIncognito)
+            {
+                e.Effects = DragDropEffects.Move;
+            }
+            else
+            {
+                e.Effects = DragDropEffects.None;
+            }
+            e.Handled = true;
+            return;
+        }
+
         e.Effects = e.Data.GetDataPresent(typeof(BrowserTabItem)) ? DragDropEffects.Move : DragDropEffects.None;
         e.Handled = true;
     }
@@ -2582,9 +2710,27 @@ public partial class MainWindow : Window
             t.IsDragTarget = false;
         }
 
+        if (e.Data.GetData(typeof(TabGroup)) is TabGroup draggedGroup)
+        {
+            ClearAllGroupDragStates();
+            if (sender is FrameworkElement gfe && gfe.DataContext is BrowserTabItem tTab && !tTab.IsIncognito)
+            {
+                var targetGroup = _groups.FirstOrDefault(g => g.Id == tTab.GroupId);
+                if (targetGroup is not null && targetGroup != draggedGroup)
+                {
+                    var targetIdx = _groups.IndexOf(targetGroup);
+                    if (targetIdx >= 0) MoveGroupToIndex(draggedGroup, targetIdx);
+                }
+            }
+            e.Handled = true;
+            return;
+        }
+
         if (e.Data.GetData(typeof(BrowserTabItem)) is not BrowserTabItem sourceTab) return;
         if (sender is not FrameworkElement fe || fe.DataContext is not BrowserTabItem targetTab) return;
         if (sourceTab == targetTab || sourceTab.IsIncognito != targetTab.IsIncognito) return;
+
+        e.Handled = true;
 
         if (sourceTab.IsIncognito)
         {
@@ -2615,24 +2761,104 @@ public partial class MainWindow : Window
         SaveCurrentSessionState();
     }
 
+    private void GroupContainer_DragEnter(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(typeof(TabGroup)) is TabGroup sourceGroup &&
+            sender is FrameworkElement fe && fe.Tag is TabGroup targetGroup &&
+            sourceGroup != targetGroup)
+        {
+            foreach (var g in _groups) g.IsDragTarget = g == targetGroup;
+        }
+    }
+
+    private void GroupContainer_DragLeave(object sender, DragEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.Tag is TabGroup targetGroup)
+        {
+            targetGroup.IsDragTarget = false;
+        }
+    }
+
+    private void GroupContainer_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(typeof(TabGroup)) || e.Data.GetDataPresent(typeof(BrowserTabItem)))
+        {
+            e.Effects = DragDropEffects.Move;
+        }
+        else
+        {
+            e.Effects = DragDropEffects.None;
+        }
+        e.Handled = true;
+    }
+
+    private void GroupContainer_Drop(object sender, DragEventArgs e)
+    {
+        HandleGroupSurfaceDrop(sender, e);
+    }
+
+    private void GroupPill_DragEnter(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(typeof(TabGroup)) is TabGroup sourceGroup &&
+            sender is FrameworkElement fe && fe.Tag is TabGroup targetGroup &&
+            sourceGroup != targetGroup)
+        {
+            foreach (var g in _groups) g.IsDragTarget = g == targetGroup;
+        }
+    }
+
+    private void GroupPill_DragLeave(object sender, DragEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.Tag is TabGroup targetGroup)
+        {
+            targetGroup.IsDragTarget = false;
+        }
+    }
+
     private void GroupPill_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = e.Data.GetDataPresent(typeof(BrowserTabItem)) ? DragDropEffects.Move : DragDropEffects.None;
+        if (e.Data.GetDataPresent(typeof(TabGroup)) || e.Data.GetDataPresent(typeof(BrowserTabItem)))
+        {
+            e.Effects = DragDropEffects.Move;
+        }
+        else
+        {
+            e.Effects = DragDropEffects.None;
+        }
         e.Handled = true;
     }
 
     private void GroupPill_Drop(object sender, DragEventArgs e)
+    {
+        HandleGroupSurfaceDrop(sender, e);
+    }
+
+    private void HandleGroupSurfaceDrop(object sender, DragEventArgs e)
     {
         foreach (var t in _tabs)
         {
             t.IsDragging = false;
             t.IsDragTarget = false;
         }
+        ClearAllGroupDragStates();
 
-        if (e.Data.GetData(typeof(BrowserTabItem)) is not BrowserTabItem sourceTab || sourceTab.IsIncognito) return;
-        if (sender is FrameworkElement fe && fe.Tag is TabGroup targetGroup)
+        if (sender is not FrameworkElement fe || fe.Tag is not TabGroup targetGroup) return;
+
+        if (e.Data.GetData(typeof(TabGroup)) is TabGroup sourceGroup)
+        {
+            if (sourceGroup != targetGroup)
+            {
+                var targetIdx = _groups.IndexOf(targetGroup);
+                if (targetIdx >= 0) MoveGroupToIndex(sourceGroup, targetIdx);
+            }
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Data.GetData(typeof(BrowserTabItem)) is BrowserTabItem sourceTab && !sourceTab.IsIncognito)
         {
             MoveTabToGroup(sourceTab, targetGroup);
+            e.Handled = true;
         }
     }
 
@@ -4117,11 +4343,90 @@ public partial class MainWindow : Window
         }
     }
 
+    private void RefreshPresetGroupsModal()
+    {
+        var items = PresetGroupCatalog
+            .Select(p => new PresetGroupOption
+            {
+                Icon = p.Icon,
+                Name = p.Name,
+                ColorHex = p.ColorHex,
+                IsAlreadyCreated = _groups.Any(g => string.Equals(g.Name, p.Name, StringComparison.OrdinalIgnoreCase))
+            })
+            .ToList();
+        PresetGroupsItemsControl.ItemsSource = items;
+    }
+
+    private TabGroup CreateNewGroupAtRightEnd(string name, string colorHex, bool moveActiveTab)
+    {
+        var group = new TabGroup { Name = name, ColorHex = colorHex };
+        _groups.Add(group);
+
+        if (moveActiveTab && _activeTab is not null && !_activeTab.IsIncognito)
+        {
+            MoveTabToGroup(_activeTab, group);
+        }
+        else
+        {
+            SortTabsByGroup();
+            RefreshTabBarVisibility();
+            SaveCurrentSessionState();
+        }
+
+        Dispatcher.BeginInvoke(() => TabsScrollViewer.ScrollToRightEnd(), DispatcherPriority.Background);
+        return group;
+    }
+
+    private void BtnQuickPresetGroup_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not PresetGroupOption preset) return;
+
+        var moveActiveTab = ChkMoveActiveTabToNewGroup.IsChecked == true;
+        var existing = _groups.FirstOrDefault(g => string.Equals(g.Name, preset.Name, StringComparison.OrdinalIgnoreCase));
+
+        if (existing is not null)
+        {
+            existing.IsCollapsed = false;
+            if (moveActiveTab && _activeTab is not null && !_activeTab.IsIncognito)
+            {
+                MoveTabToGroup(_activeTab, existing);
+            }
+            else
+            {
+                if (existing.Tabs.Count > 0) SwitchToTab(existing.Tabs[0]);
+                RefreshTabBarVisibility();
+                SaveCurrentSessionState();
+            }
+        }
+        else
+        {
+            CreateNewGroupAtRightEnd(preset.Name, preset.ColorHex, moveActiveTab);
+        }
+
+        GroupModalOverlay.Visibility = Visibility.Collapsed;
+        WebAreaGrid.Visibility = Visibility.Visible;
+    }
+
+    private void GroupNameTextBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            BtnSaveGroup_Click(sender, new RoutedEventArgs());
+        }
+    }
+
     private void BtnCreateGroup_Click(object sender, RoutedEventArgs e)
     {
         _editingGroup = null;
         GroupModalTitleText.Text = "Yeni Çalışma Grubu";
-        BtnSaveGroup.Content = "Grubu Oluştur";
+        CustomGroupSectionLabel.Text = "✏️ Veya Kendi Özel Grubunuzu Oluşturun:";
+        BtnSaveGroup.Content = "Özel Grubu Oluştur";
+        PresetGroupsSection.Visibility = Visibility.Visible;
+        ChkMoveActiveTabToNewGroup.Visibility = Visibility.Visible;
+        ChkMoveActiveTabToNewGroup.IsChecked = true;
+        RefreshPresetGroupsModal();
+
         GroupNameTextBox.Clear();
         _selectedGroupColorHex = "#00B37E";
         SelectedGroupColorPreview.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_selectedGroupColorHex));
@@ -4135,7 +4440,10 @@ public partial class MainWindow : Window
         if (sender is not MenuItem mi || mi.Tag is not TabGroup group) return;
         _editingGroup = group;
         GroupModalTitleText.Text = "Grubu Düzenle";
+        CustomGroupSectionLabel.Text = "Grup Adı:";
         BtnSaveGroup.Content = "Değişiklikleri Kaydet";
+        PresetGroupsSection.Visibility = Visibility.Collapsed;
+        ChkMoveActiveTabToNewGroup.Visibility = Visibility.Collapsed;
         GroupNameTextBox.Text = group.Name;
         _selectedGroupColorHex = group.ColorHex;
         SelectedGroupColorPreview.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_selectedGroupColorHex));
@@ -4173,18 +4481,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            var group = new TabGroup { Name = name, ColorHex = color };
-            _groups.Add(group);
-
-            if (_activeTab is not null && !_activeTab.IsIncognito)
-            {
-                MoveTabToGroup(_activeTab, group);
-            }
-            else
-            {
-                RefreshTabBarVisibility();
-                SaveCurrentSessionState();
-            }
+            CreateNewGroupAtRightEnd(name, color, ChkMoveActiveTabToNewGroup.IsChecked == true);
         }
 
         GroupModalOverlay.Visibility = Visibility.Collapsed;

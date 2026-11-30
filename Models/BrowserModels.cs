@@ -13,6 +13,8 @@ public sealed class TabGroup : INotifyPropertyChanged
     private string _colorHex = "#00B37E";
     private bool _isCollapsed;
     private int _tabCount;
+    private bool _isDragging;
+    private bool _isDragTarget;
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
 
@@ -42,9 +44,33 @@ public sealed class TabGroup : INotifyPropertyChanged
     }
 
     [JsonIgnore]
+    public bool IsDragging
+    {
+        get => _isDragging;
+        set { _isDragging = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsDragging))); }
+    }
+
+    [JsonIgnore]
+    public bool IsDragTarget
+    {
+        get => _isDragTarget;
+        set { _isDragTarget = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsDragTarget))); }
+    }
+
+    [JsonIgnore]
     public ObservableCollection<BrowserTabItem> Tabs { get; } = new();
 
     public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+public sealed class PresetGroupOption
+{
+    public string Icon { get; init; } = "📁";
+    public string Name { get; init; } = string.Empty;
+    public string ColorHex { get; init; } = "#00B37E";
+    public bool IsAlreadyCreated { get; init; }
+    public string DisplayLabel => IsAlreadyCreated ? $"{Icon} {Name} ✓" : $"{Icon} {Name}";
+    public double ChipOpacity => IsAlreadyCreated ? 0.58 : 1.0;
 }
 
 public sealed class BrowserTabItem : INotifyPropertyChanged
