@@ -8,14 +8,17 @@ public partial class ReminderAlertWindow : Window
 {
     private readonly Action<int>? _onSnoozeMinutes;
     private readonly Action? _onCompleted;
+    private readonly Action? _onDismissed;
     private readonly DispatcherTimer _autoCloseTimer = new() { Interval = TimeSpan.FromSeconds(45) };
     private bool _isClosing;
+    private bool _wasHandled;
 
-    public ReminderAlertWindow(string message, DateTime dueTime, Action<int>? onSnoozeMinutes, Action? onCompleted = null)
+    public ReminderAlertWindow(string message, DateTime dueTime, Action<int>? onSnoozeMinutes, Action? onCompleted = null, Action? onDismissed = null)
     {
         InitializeComponent();
         _onSnoozeMinutes = onSnoozeMinutes;
         _onCompleted = onCompleted;
+        _onDismissed = onDismissed;
 
         MessageText.Text = message;
         TimeText.Text = $"Planlanan zaman: {dueTime:dd.MM.yyyy HH:mm}";
@@ -66,10 +69,16 @@ public partial class ReminderAlertWindow : Window
         MouseEnter -= OnWindowMouseEnter;
         MouseLeave -= OnWindowMouseLeave;
         Closed -= OnWindowClosed;
+
+        if (!_wasHandled)
+        {
+            _onDismissed?.Invoke();
+        }
     }
 
     private void BtnSnooze5_Click(object sender, RoutedEventArgs e)
     {
+        _wasHandled = true;
         _isClosing = true;
         _autoCloseTimer.Stop();
         _onSnoozeMinutes?.Invoke(5);
@@ -78,6 +87,7 @@ public partial class ReminderAlertWindow : Window
 
     private void BtnSnooze15_Click(object sender, RoutedEventArgs e)
     {
+        _wasHandled = true;
         _isClosing = true;
         _autoCloseTimer.Stop();
         _onSnoozeMinutes?.Invoke(15);
@@ -86,6 +96,7 @@ public partial class ReminderAlertWindow : Window
 
     private void BtnOk_Click(object sender, RoutedEventArgs e)
     {
+        _wasHandled = true;
         _isClosing = true;
         _autoCloseTimer.Stop();
         _onCompleted?.Invoke();

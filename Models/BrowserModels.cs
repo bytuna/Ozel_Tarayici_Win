@@ -280,9 +280,16 @@ public sealed class ReminderItem : INotifyPropertyChanged
     private DateTime _dueTime = DateTime.Now.AddHours(1);
     private bool _isTriggered;
     private bool _isCompleted;
+    private string _colorHex = "#00B37E";
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
     public string Text { get; set; } = string.Empty;
+
+    public string ColorHex
+    {
+        get => _colorHex;
+        set { _colorHex = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColorHex))); }
+    }
 
     public DateTime DueTime
     {
@@ -309,10 +316,17 @@ public sealed class StickyNoteItem : INotifyPropertyChanged
 {
     private string _text = string.Empty;
     private string _colorHex = "#FEF08A";
+    private DateTime? _reminderDueTime;
+    private bool _isReminderCompleted;
+    private bool _isReminderTriggered;
     private bool _isDragging;
     private bool _isDragTarget;
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+
+    [JsonIgnore]
+    public string CreatedAtText => CreatedAt.ToString("dd.MM.yyyy HH:mm");
 
     public string Text
     {
@@ -325,6 +339,38 @@ public sealed class StickyNoteItem : INotifyPropertyChanged
         get => _colorHex;
         set { _colorHex = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ColorHex))); }
     }
+
+    public DateTime? ReminderDueTime
+    {
+        get => _reminderDueTime;
+        set
+        {
+            _reminderDueTime = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ReminderDueTime)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasReminder)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ReminderBadgeText)));
+        }
+    }
+
+    public bool IsReminderCompleted
+    {
+        get => _isReminderCompleted;
+        set { _isReminderCompleted = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsReminderCompleted))); }
+    }
+
+    public bool IsReminderTriggered
+    {
+        get => _isReminderTriggered;
+        set { _isReminderTriggered = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsReminderTriggered))); }
+    }
+
+    [JsonIgnore]
+    public bool HasReminder => _reminderDueTime.HasValue;
+
+    [JsonIgnore]
+    public string ReminderBadgeText => _reminderDueTime.HasValue
+        ? $"⏰ {_reminderDueTime.Value:dd.MM HH:mm}"
+        : string.Empty;
 
     [JsonIgnore]
     public bool IsDragging

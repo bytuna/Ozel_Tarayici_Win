@@ -26,6 +26,8 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<BrowserTabItem> _incognitoTabs = new();
     private readonly ObservableCollection<BookmarkItem> _bookmarks = new();
     private readonly ObservableCollection<ReminderItem> _reminders = new();
+    private readonly ObservableCollection<ReminderItem> _visibleReminders = new();
+    private readonly ObservableCollection<ReminderItem> _filteredReminderHistory = new();
     private readonly ObservableCollection<StickyNoteItem> _notes = new();
     private readonly ObservableCollection<SavedPasswordItem> _filteredPasswords = new();
     private readonly ObservableCollection<HistoryEntry> _filteredHistory = new();
@@ -79,6 +81,9 @@ public partial class MainWindow : Window
     private SavedPasswordItem? _pendingCapturedPassword;
     private SavedPasswordItem? _editingPasswordItem;
     private StickyNoteItem? _editingNoteItem;
+    private StickyNoteItem? _reminderNoteItem;
+    private ReminderItem? _editingReminderItem;
+    private string _selectedReminderColorHex = "#00B37E";
     private TabGroup? _editingGroup;
     private Action<string>? _masterPwdCallback;
     private string _lastTranslateSource = string.Empty;
@@ -109,7 +114,8 @@ public partial class MainWindow : Window
         GroupsItemsControl.ItemsSource = _groups;
         IncognitoTabsItemsControl.ItemsSource = _incognitoTabs;
         BookmarksItemsControl.ItemsSource = _bookmarks;
-        RemindersItemsControl.ItemsSource = _reminders;
+        RemindersItemsControl.ItemsSource = _visibleReminders;
+        ReminderHistoryItemsControl.ItemsSource = _filteredReminderHistory;
         StickyNotesItemsControl.ItemsSource = _notes;
         PasswordsItemsControl.ItemsSource = _filteredPasswords;
         HistoryItemsControl.ItemsSource = _filteredHistory;
@@ -236,6 +242,7 @@ public partial class MainWindow : Window
 
             _reminders.Clear();
             foreach (var r in _sessionData.Reminders) _reminders.Add(r);
+            RefreshRemindersList();
 
             _notes.Clear();
             foreach (var n in _sessionData.StickyNotes) _notes.Add(n);
@@ -432,7 +439,18 @@ public partial class MainWindow : Window
                     onCompleted: () =>
                     {
                         rem.IsCompleted = true;
+                        RefreshRemindersList();
                         SaveCurrentSessionState();
+                    },
+                    onDismissed: () =>
+                    {
+                        if (!rem.IsCompleted)
+                        {
+                            rem.DueTime = DateTime.Now.AddMinutes(5);
+                            rem.IsTriggered = false;
+                            RefreshRemindersList();
+                            SaveCurrentSessionState();
+                        }
                     });
                 _openAlerts.Add(alert);
                 alert.Closed += (_, _) => _openAlerts.Remove(alert);
@@ -444,13 +462,88 @@ public partial class MainWindow : Window
             RefreshRemindersList();
             SaveCurrentSessionState();
         }
+
+        var noteChanged = false;
+        foreach (var note in _notes.ToList())
+        {
+            if (note.ReminderDueTime is { } noteDue && !note.IsReminderTriggered && !note.IsReminderCompleted && noteDue <= now)
+            {
+                note.IsReminderTriggered = true;
+                noteChanged = true;
+
+                var noteAlert = new ReminderAlertWindow(
+                    $"📌 Yapışkan Not: {note.Text}",
+                    noteDue,
+                    snoozeMinutes =>
+                    {
+                        note.ReminderDueTime = DateTime.Now.AddMinutes(snoozeMinutes);
+                        note.IsReminderTriggered = false;
+                        SaveCurrentSessionState();
+                    },
+                    onCompleted: () =>
+                    {
+                        note.IsReminderCompleted = true;
+                        SaveCurrentSessionState();
+                    },
+                    onDismissed: () =>
+                    {
+                        if (!note.IsReminderCompleted && note.ReminderDueTime.HasValue)
+                        {
+                            note.ReminderDueTime = DateTime.Now.AddMinutes(5);
+                            note.IsReminderTriggered = false;
+                            SaveCurrentSessionState();
+                        }
+                    });
+                _openAlerts.Add(noteAlert);
+                noteAlert.Closed += (_, _) => _openAlerts.Remove(noteAlert);
+                noteAlert.Show();
+            }
+        }
+        if (noteChanged)
+        {
+            SaveCurrentSessionState();
+        }
     }
 
     private void RefreshRemindersList()
     {
-        var items = _reminders.ToList();
+        var items = _reminders
+            .OrderByDescending(r => r.DueTime)
+            .ToList();
+
         _reminders.Clear();
         foreach (var item in items) _reminders.Add(item);
+
+        _visibleReminders.Clear();
+        foreach (var item in items.Take(3)) _visibleReminders.Add(item);
+
+        if (BtnReminderHistory is not null)
+        {
+            BtnReminderHistory.Content = _reminders.Count > 0
+                ? $"📜 Geçmiş Hatırlatıcılar ({_reminders.Count})"
+                : "📜 Geçmiş Hatırlatıcılar";
+        }
+
+        RefreshFilteredReminderHistory();
+    }
+
+    private void RefreshFilteredReminderHistory()
+    {
+        var query = ReminderHistorySearchBox?.Text?.Trim() ?? string.Empty;
+        _filteredReminderHistory.Clear();
+        foreach (var item in _reminders)
+        {
+            if (string.IsNullOrEmpty(query) ||
+                item.Text.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                item.DueTime.ToString("dd.MM.yyyy HH:mm").Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                _filteredReminderHistory.Add(item);
+            }
+        }
+        if (ReminderHistoryCountText is not null)
+        {
+            ReminderHistoryCountText.Text = $"Toplam {_filteredReminderHistory.Count} kayıt";
+        }
     }
 
     private async Task RefreshWeatherAndPrayerAsync()
@@ -520,7 +613,18 @@ public partial class MainWindow : Window
         }
         RefreshTabBarVisibility();
 
-        if (switchTo) SwitchToTab(tab);
+        if (switchTo)
+        {
+            SwitchToTab(tab);
+            if (tab.IsHome && !_isInitializingSession)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+                {
+                    UrlTextBox.Focus();
+                    UrlTextBox.SelectAll();
+                }));
+            }
+        }
 
         await InitializeWebViewForTabAsync(tab);
 
@@ -1702,34 +1806,76 @@ public partial class MainWindow : Window
         if (e.Key == Key.Enter) BtnAddReminder_Click(sender, e);
     }
 
+    private static readonly string[] ReminderPalette =
+    [
+        "#00B37E", "#3B82F6", "#8B5CF6", "#EC4899",
+        "#F59E0B", "#06B6D4", "#F97316", "#84CC16"
+    ];
+
+    private void RemModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (RemDurationCombo is null || RemDateTimePanel is null) return;
+        var isDuration = RemModeCombo.SelectedIndex == 0;
+        RemDurationCombo.Visibility = isDuration ? Visibility.Visible : Visibility.Collapsed;
+        RemDateTimePanel.Visibility = isDuration ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void BtnAddReminder_Click(object sender, RoutedEventArgs e)
     {
         var text = RemTextBox.Text.Trim();
-        var timeInput = RemTimeBox.Text.Trim();
         if (string.IsNullOrEmpty(text)) return;
 
-        var selectedDate = RemDatePicker.SelectedDate ?? DateTime.Today;
         DateTime due;
-        if (string.IsNullOrEmpty(timeInput))
+        if (RemModeCombo.SelectedIndex == 0)
         {
-            due = selectedDate.Date == DateTime.Today
-                ? DateTime.Now.AddMinutes(30)
-                : selectedDate.Date.AddHours(9);
-        }
-        else if (TimeSpan.TryParseExact(timeInput, ["h\\:mm", "hh\\:mm"], CultureInfo.InvariantCulture, out var onlyTime))
-        {
-            due = selectedDate.Date.Add(onlyTime);
+            var raw = (RemDurationCombo.Text ?? string.Empty).Trim().ToLowerInvariant();
+            var digits = new string(raw.Where(char.IsDigit).ToArray());
+            if (!int.TryParse(digits, out var amount) || amount <= 0)
+            {
+                MessageBox.Show("Geçerli bir süre girin (örn: 15 dk veya 1 saat).", "Hatırlatıcı", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            var minutes = raw.Contains("saat") ? amount * 60 : amount;
+            due = DateTime.Now.AddMinutes(minutes);
         }
         else
         {
-            MessageBox.Show("Geçerli bir saat girin (örn: 14:30).", "Hatırlatıcı", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
+            var timeInput = RemTimeBox.Text.Trim();
+            var selectedDate = RemDatePicker.SelectedDate ?? DateTime.Today;
+            if (string.IsNullOrEmpty(timeInput))
+            {
+                due = selectedDate.Date == DateTime.Today
+                    ? DateTime.Now.AddMinutes(30)
+                    : selectedDate.Date.AddHours(9);
+            }
+            else if (TimeSpan.TryParseExact(timeInput, ["h\\:mm", "hh\\:mm"], CultureInfo.InvariantCulture, out var onlyTime))
+            {
+                due = selectedDate.Date.Add(onlyTime);
+            }
+            else
+            {
+                MessageBox.Show("Geçerli bir saat girin (örn: 14:30).", "Hatırlatıcı", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
         }
 
-        _reminders.Add(new ReminderItem { Text = text, DueTime = due });
+        var colorHex = ReminderPalette[RandomNumberGenerator.GetInt32(ReminderPalette.Length)];
+        _reminders.Add(new ReminderItem { Text = text, DueTime = due, ColorHex = colorHex });
         RemTextBox.Clear();
         RemTimeBox.Clear();
+        RefreshRemindersList();
         SaveCurrentSessionState();
+    }
+
+    private void BtnCompleteReminder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is ReminderItem rem)
+        {
+            rem.IsCompleted = !rem.IsCompleted;
+            rem.IsTriggered = rem.IsCompleted;
+            RefreshRemindersList();
+            SaveCurrentSessionState();
+        }
     }
 
     private void BtnDeleteReminder_Click(object sender, RoutedEventArgs e)
@@ -1737,8 +1883,242 @@ public partial class MainWindow : Window
         if (sender is Button btn && btn.Tag is ReminderItem rem)
         {
             _reminders.Remove(rem);
+            RefreshRemindersList();
             SaveCurrentSessionState();
         }
+    }
+
+    private void BtnOpenReminderHistory_Click(object sender, RoutedEventArgs e)
+    {
+        ReminderHistorySearchBox.Clear();
+        RefreshFilteredReminderHistory();
+        SetModalsWebVisibility(false);
+        RemindersHistoryModalOverlay.Visibility = Visibility.Visible;
+        ReminderHistorySearchBox.Focus();
+    }
+
+    private void BtnCloseReminderHistory_Click(object sender, RoutedEventArgs e)
+    {
+        RemindersHistoryModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(true);
+    }
+
+    private void ReminderHistorySearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        => RefreshFilteredReminderHistory();
+
+    private void BtnClearCompletedReminders_Click(object sender, RoutedEventArgs e)
+    {
+        var completed = _reminders.Where(r => r.IsCompleted).ToList();
+        if (completed.Count == 0) return;
+        foreach (var item in completed) _reminders.Remove(item);
+        RefreshRemindersList();
+        SaveCurrentSessionState();
+    }
+
+    private void BtnSetNoteReminder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not StickyNoteItem note) return;
+        _reminderNoteItem = note;
+        NoteRemPreviewText.Text = note.Text;
+        if (note.ReminderDueTime is { } existingDue)
+        {
+            NoteRemModeCombo.SelectedIndex = 1;
+            NoteRemDatePicker.SelectedDate = existingDue.Date;
+            NoteRemTimeBox.Text = existingDue.ToString("HH:mm");
+        }
+        else
+        {
+            NoteRemModeCombo.SelectedIndex = 1;
+            NoteRemDurationCombo.Text = "15 dk";
+            NoteRemDatePicker.SelectedDate = DateTime.Today;
+            NoteRemTimeBox.Text = DateTime.Now.AddMinutes(30).ToString("HH:mm");
+        }
+        NoteRemModeCombo_SelectionChanged(this, null!);
+        SetModalsWebVisibility(false);
+        NoteReminderModalOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void BtnCloseNoteReminder_Click(object sender, RoutedEventArgs e)
+    {
+        _reminderNoteItem = null;
+        NoteReminderModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(true);
+    }
+
+    private void NoteRemModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (NoteRemDurationCombo is null || NoteRemDateTimePanel is null) return;
+        var isDuration = NoteRemModeCombo.SelectedIndex == 0;
+        NoteRemDurationCombo.Visibility = isDuration ? Visibility.Visible : Visibility.Collapsed;
+        NoteRemDateTimePanel.Visibility = isDuration ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void NoteRemTimeBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isFormattingTime) return;
+        var digits = new string(NoteRemTimeBox.Text.Where(char.IsDigit).Take(4).ToArray());
+        var formatted = digits.Length switch
+        {
+            >= 3 => $"{digits[..2]}:{digits[2..]}",
+            _ => digits
+        };
+        if (NoteRemTimeBox.Text != formatted)
+        {
+            _isFormattingTime = true;
+            NoteRemTimeBox.Text = formatted;
+            NoteRemTimeBox.CaretIndex = formatted.Length;
+            _isFormattingTime = false;
+        }
+    }
+
+    private void BtnSaveNoteReminder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_reminderNoteItem is null) return;
+        DateTime due;
+        if (NoteRemModeCombo.SelectedIndex == 0)
+        {
+            var raw = (NoteRemDurationCombo.Text ?? string.Empty).Trim().ToLowerInvariant();
+            var digits = new string(raw.Where(char.IsDigit).ToArray());
+            if (!int.TryParse(digits, out var amount) || amount <= 0)
+            {
+                MessageBox.Show("Geçerli bir süre girin (örn: 15 dk veya 1 saat).", "Not Hatırlatıcısı", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            var minutes = raw.Contains("saat") ? amount * 60 : amount;
+            due = DateTime.Now.AddMinutes(minutes);
+        }
+        else
+        {
+            var timeInput = NoteRemTimeBox.Text.Trim();
+            var date = NoteRemDatePicker.SelectedDate ?? DateTime.Today;
+            if (string.IsNullOrEmpty(timeInput))
+            {
+                due = date.Date == DateTime.Today ? DateTime.Now.AddMinutes(30) : date.Date.AddHours(9);
+            }
+            else if (TimeSpan.TryParseExact(timeInput, ["h\\:mm", "hh\\:mm"], CultureInfo.InvariantCulture, out var parsedTime))
+            {
+                due = date.Date.Add(parsedTime);
+            }
+            else
+            {
+                MessageBox.Show("Geçerli bir saat girin (örn: 14:30).", "Not Hatırlatıcısı", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+        }
+
+        _reminderNoteItem.ReminderDueTime = due;
+        _reminderNoteItem.IsReminderCompleted = false;
+        _reminderNoteItem.IsReminderTriggered = false;
+        _reminderNoteItem = null;
+        NoteReminderModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(true);
+        SaveCurrentSessionState();
+    }
+
+    private void BtnRemoveNoteReminder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_reminderNoteItem is null) return;
+        _reminderNoteItem.ReminderDueTime = null;
+        _reminderNoteItem.IsReminderCompleted = false;
+        _reminderNoteItem.IsReminderTriggered = false;
+        _reminderNoteItem = null;
+        NoteReminderModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(true);
+        SaveCurrentSessionState();
+    }
+
+    private void BtnCompleteNoteReminder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is StickyNoteItem note)
+        {
+            note.IsReminderCompleted = !note.IsReminderCompleted;
+            note.IsReminderTriggered = note.IsReminderCompleted;
+            SaveCurrentSessionState();
+        }
+    }
+
+    private void BtnEditReminder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not ReminderItem rem) return;
+        _editingReminderItem = rem;
+        EditRemTextBox.Text = rem.Text;
+        EditRemDatePicker.SelectedDate = rem.DueTime.Date;
+        EditRemTimeBox.Text = rem.DueTime.ToString("HH:mm");
+        _selectedReminderColorHex = string.IsNullOrWhiteSpace(rem.ColorHex) ? "#00B37E" : rem.ColorHex;
+        SelectedRemColorPreview.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_selectedReminderColorHex));
+        SetModalsWebVisibility(false);
+        EditReminderModalOverlay.Visibility = Visibility.Visible;
+        EditRemTextBox.Focus();
+    }
+
+    private void BtnCloseEditReminder_Click(object sender, RoutedEventArgs e)
+    {
+        _editingReminderItem = null;
+        EditReminderModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(RemindersHistoryModalOverlay.Visibility != Visibility.Visible);
+    }
+
+    private void BtnPickEditReminderColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string hex)
+        {
+            _selectedReminderColorHex = hex;
+            SelectedRemColorPreview.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        }
+    }
+
+    private void EditRemTimeBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isFormattingTime) return;
+        var digits = new string(EditRemTimeBox.Text.Where(char.IsDigit).Take(4).ToArray());
+        var formatted = digits.Length switch
+        {
+            >= 3 => $"{digits[..2]}:{digits[2..]}",
+            _ => digits
+        };
+        if (EditRemTimeBox.Text != formatted)
+        {
+            _isFormattingTime = true;
+            EditRemTimeBox.Text = formatted;
+            EditRemTimeBox.CaretIndex = formatted.Length;
+            _isFormattingTime = false;
+        }
+    }
+
+    private void BtnSaveEditReminder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_editingReminderItem is null) return;
+        var text = EditRemTextBox.Text.Trim();
+        var timeInput = EditRemTimeBox.Text.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            MessageBox.Show("Hatırlatıcı metni boş bırakılamaz.", "Hatırlatıcı Düzenle", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        if (!TimeSpan.TryParseExact(timeInput, ["h\\:mm", "hh\\:mm"], CultureInfo.InvariantCulture, out var parsedTime))
+        {
+            MessageBox.Show("Geçerli bir saat girin (örn: 14:30).", "Hatırlatıcı Düzenle", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var date = EditRemDatePicker.SelectedDate ?? DateTime.Today;
+        var newDue = date.Date.Add(parsedTime);
+
+        _editingReminderItem.Text = text;
+        _editingReminderItem.DueTime = newDue;
+        _editingReminderItem.ColorHex = _selectedReminderColorHex;
+        if (newDue > DateTime.Now)
+        {
+            _editingReminderItem.IsTriggered = false;
+            _editingReminderItem.IsCompleted = false;
+        }
+
+        _editingReminderItem = null;
+        EditReminderModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(RemindersHistoryModalOverlay.Visibility != Visibility.Visible);
+        RefreshRemindersList();
+        SaveCurrentSessionState();
     }
 
     private void NoteInputBox_KeyDown(object sender, KeyEventArgs e)
@@ -2552,9 +2932,33 @@ public partial class MainWindow : Window
         };
         if (dlg.ShowDialog() == true)
         {
-            var json = JsonSerializer.Serialize(_sessionData, new JsonSerializerOptions { WriteIndented = true });
+            var exportPayload = new AppSessionData
+            {
+                Groups = _sessionData.Groups,
+                Tabs = new List<SavedTabState>(),
+                Bookmarks = _sessionData.Bookmarks,
+                Reminders = _sessionData.Reminders,
+                StickyNotes = _sessionData.StickyNotes,
+                SavedPasswords = _sessionData.SavedPasswords,
+                History = new List<HistoryEntry>(),
+                Downloads = new List<DownloadRecord>(),
+                SidebarApps = _sessionData.SidebarApps,
+                CompatibleDomains = _sessionData.CompatibleDomains,
+                Location = _sessionData.Location,
+                ActiveTabIndex = 0,
+                IsDarkTheme = _sessionData.IsDarkTheme,
+                IsAdBlockEnabled = _sessionData.IsAdBlockEnabled,
+                BlockAllCookies = _sessionData.BlockAllCookies,
+                IsAntiFingerprintEnabled = _sessionData.IsAntiFingerprintEnabled,
+                RememberTabs = _sessionData.RememberTabs,
+                MinimizeToTrayOnClose = _sessionData.MinimizeToTrayOnClose,
+                AutoSleepInactiveTabs = _sessionData.AutoSleepInactiveTabs,
+                RunOnWindowsStartup = _sessionData.RunOnWindowsStartup,
+                IsSidebarPinned = _sessionData.IsSidebarPinned
+            };
+            var json = JsonSerializer.Serialize(exportPayload, new JsonSerializerOptions { WriteIndented = true });
             File.WriteAllText(dlg.FileName, json);
-            MessageBox.Show("Tüm tarayıcı verileri dışa aktarıldı.", "Yedekleme", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("Yer imleri, hatırlatıcılar, notlar, şifreler ve ayarlar dışa aktarıldı (açık sekmeler ve geçmiş hariç tutuldu).", "Yedekleme", MessageBoxButton.OK, MessageBoxImage.Information);
         }
     }
 
@@ -2579,6 +2983,14 @@ public partial class MainWindow : Window
                     imported.SidebarApps = imported.SidebarApps
                         .Where(a => IsHttpOrHttpsUrl(a.Url))
                         .ToList();
+
+                    if (imported.Tabs.Count == 0)
+                    {
+                        imported.Tabs = _sessionData.Tabs;
+                        imported.ActiveTabIndex = _sessionData.ActiveTabIndex;
+                    }
+                    if (imported.History.Count == 0) imported.History = _sessionData.History;
+                    if (imported.Downloads.Count == 0) imported.Downloads = _sessionData.Downloads;
 
                     _sessionData = imported;
                     SyncCollectionsFromSession();
@@ -4021,6 +4433,23 @@ public partial class MainWindow : Window
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         }
+        if (CompatibleDomainsCountText is not null)
+        {
+            CompatibleDomainsCountText.Text = _compatibleDomains.Count.ToString();
+        }
+    }
+
+    private void BtnOpenCompatibleDomains_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshCompatibleDomainsUi();
+        SetModalsWebVisibility(false);
+        CompatibleDomainsModalOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void BtnCloseCompatibleDomains_Click(object sender, RoutedEventArgs e)
+    {
+        CompatibleDomainsModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(true);
     }
 
     private void UpdateSiteShieldAndExternalButtons()
@@ -4592,11 +5021,22 @@ public partial class MainWindow : Window
 
     private void MainWindow_Closing(object? sender, CancelEventArgs e)
     {
-        if (!_forceExit && ChkMinimizeToTray.IsChecked == true)
+        var hasPendingReminders = _reminders.Any(r => !r.IsCompleted) ||
+                                  _notes.Any(n => n.ReminderDueTime.HasValue && !n.IsReminderCompleted);
+
+        if (!_forceExit && (ChkMinimizeToTray.IsChecked == true || hasPendingReminders))
         {
             e.Cancel = true;
             SaveCurrentSessionState();
             Hide();
+            if (ChkMinimizeToTray.IsChecked != true && hasPendingReminders && _trayIcon is not null)
+            {
+                try
+                {
+                    _trayIcon.ShowBalloonTip(2500, "Özel Tarayıcı", "Aktif hatırlatıcılar olduğu için arka planda çalışmaya devam ediyor.", WinForms.ToolTipIcon.Info);
+                }
+                catch { }
+            }
             return;
         }
 
@@ -4656,8 +5096,14 @@ public partial class MainWindow : Window
         QrModalOverlay.Visibility = Visibility.Collapsed;
         AddSidebarAppModalOverlay.Visibility = Visibility.Collapsed;
         EditNoteModalOverlay.Visibility = Visibility.Collapsed;
+        RemindersHistoryModalOverlay.Visibility = Visibility.Collapsed;
+        EditReminderModalOverlay.Visibility = Visibility.Collapsed;
+        NoteReminderModalOverlay.Visibility = Visibility.Collapsed;
+        CompatibleDomainsModalOverlay.Visibility = Visibility.Collapsed;
         _editingNoteItem = null;
+        _reminderNoteItem = null;
         _editingPasswordItem = null;
+        _editingReminderItem = null;
         _masterPwdCallback = null;
         _editingGroup = null;
         SetModalsWebVisibility(true);
