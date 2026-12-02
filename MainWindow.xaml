@@ -1465,6 +1465,31 @@
                             </Button>
                         </UniformGrid>
 
+                        <!-- GOOGLE HESABI & ŞİFRESİZ SENKRONİZASYON -->
+                        <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="8" Padding="10,10" Margin="0,4,0,12">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconToolButton}" Content="⚙️" FontSize="12" ToolTip="OAuth Client ID / Secret Ayarları" Click="BtnToggleGoogleConfig_Click"/>
+                                    <TextBlock Text="☁️ Google Senkronizasyonu (Şifresiz)" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <TextBlock x:Name="GoogleSyncStatusText" Text="Bağlı değil (Yerel mod)" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="GoogleSyncLastTimeText" Text="Şifre kaydedilmez • Sadece OAuth 2.0 + Drive AppData" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,8"/>
+
+                                <StackPanel x:Name="GoogleConfigPanel" Visibility="Collapsed" Margin="0,0,0,8">
+                                    <TextBlock Text="Client ID:" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="GoogleClientIdBox" Padding="6,4" FontSize="11" Margin="0,2,0,6" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}"/>
+                                    <TextBlock Text="Client Secret (gerekirse):" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox x:Name="GoogleClientSecretBox" Padding="6,4" FontSize="11" Margin="0,2,0,0" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}"/>
+                                </StackPanel>
+
+                                <Button x:Name="BtnGoogleSignIn" Content="🔐 Google ile Giriş Yap" Padding="10,7" Background="#2563EB" Foreground="White" BorderThickness="0" FontWeight="SemiBold" FontSize="12" Cursor="Hand" Click="BtnGoogleSignIn_Click"/>
+                                <UniformGrid x:Name="GoogleSignedInActions" Columns="2" Visibility="Collapsed">
+                                    <Button x:Name="BtnGoogleSyncNow" Content="🔄 Şimdi Eşitle" Margin="0,0,4,0" Padding="8,7" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" FontWeight="SemiBold" FontSize="11.5" Cursor="Hand" Click="BtnGoogleSyncNow_Click"/>
+                                    <Button Content="🚪 Çıkış Yap" Margin="4,0,0,0" Padding="8,7" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" FontSize="11.5" Cursor="Hand" Click="BtnGoogleSignOut_Click"/>
+                                </UniformGrid>
+                            </StackPanel>
+                        </Border>
+
                         <TextBlock Text="🛡️ Gizlilik Kalkanı" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,8"/>
                         <CheckBox x:Name="ChkAdBlock" Content="Reklam ve Tracker Engelleyici" IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
                         <CheckBox x:Name="ChkFingerprint" Content="Yerleşik İzleme &amp; Parmak İzi Koruması (Edge)" ToolTip="Microsoft Edge'in yerel Dengeli İzleme Korumasını kullanır; siteleri bozan sahte JS müdahalesi yapmaz." IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>

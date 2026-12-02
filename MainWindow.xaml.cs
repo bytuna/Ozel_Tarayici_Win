@@ -101,6 +101,10 @@ public partial class MainWindow : Window
     private DateTime _lastWeatherRefreshDate = DateTime.Today;
     private DateTime _lastWeatherRefreshAt = DateTime.Now;
     private readonly List<ReminderAlertWindow> _openAlerts = new();
+    private CancellationTokenSource? _cloudSyncDebounceCts;
+    private bool _isApplyingCloudSync;
+    private bool _isCloudSyncInFlight;
+    private string? _driveSyncFileId;
     private bool _isInitializingSession = true;
     private bool _suppressUrlTextChanged;
     private bool _forceExit;
@@ -221,6 +225,10 @@ public partial class MainWindow : Window
 
         _isInitializingSession = false;
         _ = LoadSidebarFaviconsAsync();
+        if (!string.IsNullOrEmpty(_sessionData.EncryptedGoogleRefreshToken))
+        {
+            _ = SyncWithGoogleAsync(autoOnStartup: true);
+        }
         await RefreshWeatherAndPrayerAsync();
     }
 
@@ -264,6 +272,7 @@ public partial class MainWindow : Window
             ChkMinimizeToTray.IsChecked = _sessionData.MinimizeToTrayOnClose;
             ChkRunOnStartup.IsChecked = _sessionData.RunOnWindowsStartup;
             UpdateSidebarPinnedState();
+            UpdateGoogleSyncUi();
         }
         finally
         {
@@ -5016,6 +5025,15 @@ public partial class MainWindow : Window
             _sessionData.Tabs.Clear();
         }
 
+        if (!_isApplyingCloudSync && !_isInitializingSession)
+        {
+            _sessionData.LocalUpdatedAt = DateTime.UtcNow;
+            if (!string.IsNullOrEmpty(_sessionData.EncryptedGoogleRefreshToken))
+            {
+                ScheduleCloudUpload();
+            }
+        }
+
         SessionStorageService.Save(_sessionData);
     }
 
@@ -5043,6 +5061,9 @@ public partial class MainWindow : Window
         System.Windows.Interop.ComponentDispatcher.ThreadFilterMessage -= ComponentDispatcher_ThreadFilterMessage;
         _clockTimer.Stop();
         CancelPendingSuggestions();
+        _cloudSyncDebounceCts?.Cancel();
+        _cloudSyncDebounceCts?.Dispose();
+        _cloudSyncDebounceCts = null;
 
         foreach (var alert in _openAlerts.ToList())
         {
@@ -5124,5 +5145,243 @@ public partial class MainWindow : Window
             child = VisualTreeHelper.GetParent(child);
         }
         return null;
+    }
+
+    // --- GOOGLE OAUTH 2.0 (ŞİFRESİZ) & DRIVE APPDATA SENKRONİZASYONU ---
+
+    private void UpdateGoogleSyncUi()
+    {
+        if (GoogleClientIdBox is null) return;
+        GoogleClientIdBox.Text = _sessionData.GoogleClientId;
+        GoogleClientSecretBox.Text = _sessionData.GoogleClientSecret;
+
+        var isSignedIn = !string.IsNullOrEmpty(_sessionData.EncryptedGoogleRefreshToken) &&
+                         !string.IsNullOrEmpty(_sessionData.GoogleUserEmail);
+
+        BtnGoogleSignIn.Visibility = isSignedIn ? Visibility.Collapsed : Visibility.Visible;
+        GoogleSignedInActions.Visibility = isSignedIn ? Visibility.Visible : Visibility.Collapsed;
+
+        if (isSignedIn)
+        {
+            var label = string.IsNullOrWhiteSpace(_sessionData.GoogleUserName)
+                ? _sessionData.GoogleUserEmail
+                : $"{_sessionData.GoogleUserName} ({_sessionData.GoogleUserEmail})";
+            GoogleSyncStatusText.Text = $"✅ {label}";
+            GoogleSyncLastTimeText.Text = _sessionData.LastSyncedAt > DateTime.MinValue
+                ? $"Son eşitleme: {_sessionData.LastSyncedAt.ToLocalTime():dd.MM.yyyy HH:mm}"
+                : "Şifre kaydedilmez • Eşitlenmeye hazır";
+        }
+        else
+        {
+            GoogleSyncStatusText.Text = "Bağlı değil (Yerel mod)";
+            GoogleSyncLastTimeText.Text = "Şifre kaydedilmez • OAuth 2.0 + Drive AppData";
+        }
+    }
+
+    private void BtnToggleGoogleConfig_Click(object sender, RoutedEventArgs e)
+    {
+        GoogleConfigPanel.Visibility = GoogleConfigPanel.Visibility == Visibility.Visible
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+    }
+
+    private async void BtnGoogleSignIn_Click(object sender, RoutedEventArgs e)
+    {
+        var clientId = GoogleClientIdBox.Text.Trim();
+        var clientSecret = GoogleClientSecretBox.Text.Trim();
+        if (string.IsNullOrEmpty(clientId))
+        {
+            GoogleConfigPanel.Visibility = Visibility.Visible;
+            MessageBox.Show("Lütfen Google OAuth Client ID girin.", "Google Girişi", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        _sessionData.GoogleClientId = clientId;
+        _sessionData.GoogleClientSecret = clientSecret;
+
+        BtnGoogleSignIn.IsEnabled = false;
+        GoogleSyncStatusText.Text = "Tarayıcıda Google girişi bekleniyor...";
+
+        try
+        {
+            var auth = await GoogleSyncService.SignInWithGoogleAsync(clientId, clientSecret);
+            _sessionData.GoogleUserEmail = auth.Email;
+            _sessionData.GoogleUserName = auth.Name;
+            if (!string.IsNullOrEmpty(auth.RefreshToken))
+            {
+                _sessionData.EncryptedGoogleRefreshToken = SessionStorageService.ProtectString(auth.RefreshToken);
+            }
+            UpdateGoogleSyncUi();
+            SessionStorageService.Save(_sessionData);
+
+            await SyncWithGoogleAsync(autoOnStartup: false, initialAccessToken: auth.AccessToken);
+            MessageBox.Show($"Google hesabıyla giriş yapıldı:\n{auth.Email}", "Google Senkronizasyonu", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            UpdateGoogleSyncUi();
+            var msg = ex.Message.Contains("client_secret", StringComparison.OrdinalIgnoreCase)
+                ? "Google bu Desktop Client için Client Secret istedi. ⚙️ simgesine tıklayıp Client Secret bilgisini girerek tekrar deneyin."
+                : $"Google girişi tamamlanamadı:\n{ex.Message}";
+            if (ex.Message.Contains("client_secret", StringComparison.OrdinalIgnoreCase))
+            {
+                GoogleConfigPanel.Visibility = Visibility.Visible;
+            }
+            MessageBox.Show(msg, "Google Girişi", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            BtnGoogleSignIn.IsEnabled = true;
+        }
+    }
+
+    private async void BtnGoogleSyncNow_Click(object sender, RoutedEventArgs e)
+        => await SyncWithGoogleAsync(autoOnStartup: false);
+
+    private void BtnGoogleSignOut_Click(object sender, RoutedEventArgs e)
+    {
+        _cloudSyncDebounceCts?.Cancel();
+        _driveSyncFileId = null;
+        _sessionData.GoogleUserEmail = string.Empty;
+        _sessionData.GoogleUserName = string.Empty;
+        _sessionData.EncryptedGoogleRefreshToken = string.Empty;
+        _sessionData.LastSyncedAt = DateTime.MinValue;
+        UpdateGoogleSyncUi();
+        SessionStorageService.Save(_sessionData);
+    }
+
+    private void ScheduleCloudUpload()
+    {
+        _cloudSyncDebounceCts?.Cancel();
+        _cloudSyncDebounceCts?.Dispose();
+        _cloudSyncDebounceCts = new CancellationTokenSource();
+        var token = _cloudSyncDebounceCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3), token);
+                if (token.IsCancellationRequested) return;
+                await Dispatcher.InvokeAsync(async () => await SyncWithGoogleAsync(autoOnStartup: false, forceUpload: true));
+            }
+            catch (TaskCanceledException) { }
+            catch { }
+        }, token);
+    }
+
+    private GoogleSyncPayload BuildSyncPayload()
+    {
+        return new GoogleSyncPayload
+        {
+            UpdatedAtUtc = _sessionData.LocalUpdatedAt == default ? DateTime.UtcNow : _sessionData.LocalUpdatedAt,
+            Groups = _sessionData.Groups,
+            Bookmarks = _sessionData.Bookmarks,
+            Reminders = _sessionData.Reminders,
+            StickyNotes = _sessionData.StickyNotes,
+            SidebarApps = _sessionData.SidebarApps,
+            CompatibleDomains = _sessionData.CompatibleDomains,
+            Location = _sessionData.Location,
+            IsDarkTheme = _sessionData.IsDarkTheme,
+            IsAdBlockEnabled = _sessionData.IsAdBlockEnabled,
+            BlockAllCookies = _sessionData.BlockAllCookies,
+            IsAntiFingerprintEnabled = _sessionData.IsAntiFingerprintEnabled,
+            RememberTabs = _sessionData.RememberTabs,
+            MinimizeToTrayOnClose = _sessionData.MinimizeToTrayOnClose,
+            AutoSleepInactiveTabs = _sessionData.AutoSleepInactiveTabs,
+            RunOnWindowsStartup = _sessionData.RunOnWindowsStartup,
+            IsSidebarPinned = _sessionData.IsSidebarPinned
+        };
+    }
+
+    private void ApplySyncPayload(GoogleSyncPayload cloud)
+    {
+        _isApplyingCloudSync = true;
+        try
+        {
+            _sessionData.Groups = cloud.Groups.Count > 0
+                ? cloud.Groups
+                : [new TabGroup { Id = "general", Name = "Genel", ColorHex = "#00B37E" }];
+            _sessionData.Bookmarks = cloud.Bookmarks;
+            _sessionData.Reminders = cloud.Reminders;
+            _sessionData.StickyNotes = cloud.StickyNotes;
+            _sessionData.SidebarApps = cloud.SidebarApps.Where(a => IsHttpOrHttpsUrl(a.Url)).ToList();
+            _sessionData.CompatibleDomains = cloud.CompatibleDomains;
+            _sessionData.Location = cloud.Location ?? new LocationConfig();
+            _sessionData.IsDarkTheme = cloud.IsDarkTheme;
+            _sessionData.IsAdBlockEnabled = cloud.IsAdBlockEnabled;
+            _sessionData.BlockAllCookies = cloud.BlockAllCookies;
+            _sessionData.IsAntiFingerprintEnabled = cloud.IsAntiFingerprintEnabled;
+            _sessionData.RememberTabs = cloud.RememberTabs;
+            _sessionData.MinimizeToTrayOnClose = cloud.MinimizeToTrayOnClose;
+            _sessionData.AutoSleepInactiveTabs = cloud.AutoSleepInactiveTabs;
+            _sessionData.RunOnWindowsStartup = cloud.RunOnWindowsStartup;
+            _sessionData.IsSidebarPinned = cloud.IsSidebarPinned;
+            _sessionData.LocalUpdatedAt = cloud.UpdatedAtUtc;
+
+            SyncCollectionsFromSession();
+            ApplyTheme(_sessionData.IsDarkTheme);
+            _ = LoadSidebarFaviconsAsync();
+            _ = RefreshWeatherAndPrayerAsync();
+        }
+        finally
+        {
+            _isApplyingCloudSync = false;
+        }
+    }
+
+    private async Task SyncWithGoogleAsync(bool autoOnStartup = false, bool forceUpload = false, string? initialAccessToken = null)
+    {
+        if (_isCloudSyncInFlight) return;
+        var refreshToken = SessionStorageService.UnprotectString(_sessionData.EncryptedGoogleRefreshToken);
+        if (string.IsNullOrEmpty(initialAccessToken) && string.IsNullOrEmpty(refreshToken)) return;
+
+        _isCloudSyncInFlight = true;
+        if (BtnGoogleSyncNow is not null) BtnGoogleSyncNow.IsEnabled = false;
+        if (!autoOnStartup && GoogleSyncLastTimeText is not null)
+        {
+            GoogleSyncLastTimeText.Text = "Eşitleniyor...";
+        }
+
+        try
+        {
+            var accessToken = !string.IsNullOrEmpty(initialAccessToken)
+                ? initialAccessToken
+                : await GoogleSyncService.RefreshAccessTokenAsync(_sessionData.GoogleClientId, _sessionData.GoogleClientSecret, refreshToken);
+
+            var (cloudPayload, fileId) = await GoogleSyncService.DownloadSyncAsync(accessToken);
+            if (!string.IsNullOrEmpty(fileId)) _driveSyncFileId = fileId;
+
+            var shouldApplyCloud = cloudPayload is not null &&
+                                   !forceUpload &&
+                                   (_sessionData.LastSyncedAt == DateTime.MinValue || cloudPayload.UpdatedAtUtc > _sessionData.LocalUpdatedAt);
+
+            if (shouldApplyCloud && cloudPayload is not null)
+            {
+                ApplySyncPayload(cloudPayload);
+            }
+            else
+            {
+                var localPayload = BuildSyncPayload();
+                _driveSyncFileId = await GoogleSyncService.UploadSyncAsync(accessToken, localPayload, _driveSyncFileId);
+            }
+
+            _sessionData.LastSyncedAt = DateTime.UtcNow;
+            SessionStorageService.Save(_sessionData);
+            UpdateGoogleSyncUi();
+        }
+        catch (Exception ex)
+        {
+            if (!autoOnStartup)
+            {
+                MessageBox.Show($"Senkronizasyon hatası:\n{ex.Message}", "Google Senkronizasyonu", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            UpdateGoogleSyncUi();
+        }
+        finally
+        {
+            _isCloudSyncInFlight = false;
+            if (BtnGoogleSyncNow is not null) BtnGoogleSyncNow.IsEnabled = true;
+        }
     }
 }

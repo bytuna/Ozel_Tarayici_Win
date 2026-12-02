@@ -500,4 +500,12 @@ public sealed class AppSessionData
     public bool AutoSleepInactiveTabs { get; set; } = true;
     public bool RunOnWindowsStartup { get; set; }
     public bool IsSidebarPinned { get; set; } = true;
+
+    public string GoogleClientId { get; set; } = "33225382580-hltng9ng7ss8vlu4ier0m9ldl6gt0alj.apps.googleusercontent.com";
+    public string GoogleClientSecret { get; set; } = string.Empty;
+    public string GoogleUserEmail { get; set; } = string.Empty;
+    public string GoogleUserName { get; set; } = string.Empty;
+    public string EncryptedGoogleRefreshToken { get; set; } = string.Empty;
+    public DateTime LastSyncedAt { get; set; }
+    public DateTime LocalUpdatedAt { get; set; } = DateTime.UtcNow;
 }
