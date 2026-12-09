@@ -356,7 +356,7 @@
                                                                 Width="{Binding EffectiveTabWidth}"
                                                                 MinWidth="44"
                                                                 MaxWidth="200"
-                                                                CornerRadius="8,8,0,0"
+                                                                CornerRadius="10,10,0,0"
                                                                 Cursor="Hand"
                                                                 AllowDrop="True"
                                                                 RenderTransformOrigin="0.5,0.5"
@@ -430,9 +430,9 @@
                                                         </Border>
                                                         <DataTemplate.Triggers>
                                                             <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                                <Setter TargetName="TabBorder" Property="Background" Value="{DynamicResource HoverBgBrush}"/>
+                                                                <Setter TargetName="TabBorder" Property="Background" Value="{DynamicResource BarBgBrush}"/>
                                                                 <Setter TargetName="TabBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                                                                <Setter TargetName="TabBorder" Property="BorderThickness" Value="1.5,3,1.5,0"/>
+                                                                <Setter TargetName="TabBorder" Property="BorderThickness" Value="1,2.5,1,0"/>
                                                                 <Setter TargetName="TabBorder" Property="Margin" Value="2,0,2,-1"/>
                                                                 <Setter TargetName="TabTitleText" Property="FontWeight" Value="Bold"/>
                                                                 <Setter TargetName="TabTitleText" Property="Opacity" Value="1"/>
@@ -647,6 +647,9 @@
                             </Button>
                             <Border DockPanel.Dock="Left" x:Name="IncognitoBadge" Background="#7C3AED" CornerRadius="6" Padding="8,2" Margin="4,3,0,3" Visibility="Collapsed">
                                 <TextBlock Text="🕶️ Gizli" Foreground="White" FontSize="11" FontWeight="Bold" VerticalAlignment="Center"/>
+                            </Border>
+                            <Border DockPanel.Dock="Left" x:Name="UrlSecurityBadge" Background="Transparent" Padding="7,0,2,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="Bağlantı Güvenliği">
+                                <TextBlock x:Name="UrlSecurityIcon" Text="🔒" FontSize="12" VerticalAlignment="Center"/>
                             </Border>
                             <Button DockPanel.Dock="Left" x:Name="BtnSiteShield" Cursor="Hand" BorderThickness="0" Padding="0" Margin="4,3,0,3" Click="BtnSiteShield_Click" Visibility="Collapsed" ToolTip="Site Kalkanı">
                                 <Button.Template>

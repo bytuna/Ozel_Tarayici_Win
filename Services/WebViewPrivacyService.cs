@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.RegularExpressions;
 using Microsoft.Web.WebView2.Core;
 
 namespace OzelTarayici.Services;
@@ -254,6 +255,43 @@ public static class WebViewPrivacyService
         "recaptcha.net"
     ];
 
+    public const string ChromeIdentityScript = """
+        (() => {
+          try {
+            if (!window.chrome) {
+              window.chrome = { runtime: {}, app: { isInstalled: false } };
+            }
+            const m = navigator.userAgent.match(/Chrome\/(\d+)/);
+            const major = m ? m[1] : '130';
+            if (navigator.userAgentData) {
+              const orig = navigator.userAgentData;
+              const chromeBrands = [
+                { brand: 'Chromium', version: major },
+                { brand: 'Google Chrome', version: major },
+                { brand: 'Not?A_Brand', version: '99' }
+              ];
+              Object.defineProperty(navigator, 'userAgentData', {
+                configurable: true,
+                get: () => ({
+                  brands: chromeBrands,
+                  mobile: false,
+                  platform: orig.platform || 'Windows',
+                  getHighEntropyValues: async (hints) => {
+                    const vals = orig.getHighEntropyValues ? await orig.getHighEntropyValues(hints) : {};
+                    return {
+                      ...vals,
+                      brands: chromeBrands,
+                      fullVersionList: chromeBrands.map(b => ({ brand: b.brand, version: b.version + '.0.0.0' }))
+                    };
+                  },
+                  toJSON: () => ({ brands: chromeBrands, mobile: false, platform: orig.platform || 'Windows' })
+                })
+              });
+            }
+          } catch {}
+        })();
+        """;
+
     public const string KeyboardShortcutScript = """
         (() => {
           try {
@@ -262,11 +300,27 @@ public static class WebViewPrivacyService
             window.addEventListener('keydown', (e) => {
               if (e.ctrlKey && !e.shiftKey && !e.altKey) {
                 const k = (e.key || '').toLowerCase();
-                if (k === 'h' || k === 'j' || k === 'k' || k === 't' || k === 'w' || k === 'l' || k === 'p' || k === 'f' || k === 'r') {
+                if (k === 'h' || k === 'j' || k === 'k' || k === 't' || k === 'w' || k === 'l' || k === 'p' || k === 'f' || k === 'r' || k === 'd') {
                   e.preventDefault();
                   e.stopPropagation();
                   window.chrome?.webview?.postMessage('__shortcut_' + k);
+                } else if (k >= '1' && k <= '9') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  window.chrome?.webview?.postMessage('__shortcut_tab_' + k);
+                } else if (e.key === 'Tab') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  window.chrome?.webview?.postMessage('__shortcut_tab_next');
                 }
+              } else if (e.ctrlKey && e.shiftKey && !e.altKey && e.key === 'Tab') {
+                e.preventDefault();
+                e.stopPropagation();
+                window.chrome?.webview?.postMessage('__shortcut_tab_prev');
+              } else if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+                e.preventDefault();
+                e.stopPropagation();
+                window.chrome?.webview?.postMessage(e.key === 'ArrowLeft' ? '__nav_back' : '__nav_forward');
               } else if (e.key === 'F5' && !e.ctrlKey && !e.altKey) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -441,6 +495,18 @@ public static class WebViewPrivacyService
             isCompatibleUrl,
             isIncognito);
 
+        try
+        {
+            var ua = core.Settings.UserAgent ?? string.Empty;
+            var chromeUa = Regex.Replace(ua, @"\s+Edg/[^\s]+", string.Empty).Trim();
+            if (!string.IsNullOrEmpty(chromeUa) && chromeUa != ua)
+            {
+                core.Settings.UserAgent = chromeUa;
+            }
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(ChromeIdentityScript);
+        }
+        catch { }
+
         await controller.PrepareForNavigationAsync(initialUrl);
 
         core.NavigationStarting += (_, args) =>
@@ -448,13 +514,32 @@ public static class WebViewPrivacyService
             controller.HandleNavigationStarting(args.Uri);
         };
 
-        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Script);
-        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Image);
-        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document);
-        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.XmlHttpRequest);
-        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Fetch);
+        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += (_, args) =>
         {
+            try
+            {
+                if (args.Request.Headers.Contains("Sec-CH-UA"))
+                {
+                    var chUa = args.Request.Headers.GetHeader("Sec-CH-UA");
+                    if (chUa.Contains("Microsoft Edge", StringComparison.OrdinalIgnoreCase))
+                    {
+                        args.Request.Headers.SetHeader("Sec-CH-UA",
+                            chUa.Replace("Microsoft Edge", "Google Chrome", StringComparison.OrdinalIgnoreCase));
+                    }
+                }
+                if (args.Request.Headers.Contains("Sec-CH-UA-Full-Version-List"))
+                {
+                    var chFull = args.Request.Headers.GetHeader("Sec-CH-UA-Full-Version-List");
+                    if (chFull.Contains("Microsoft Edge", StringComparison.OrdinalIgnoreCase))
+                    {
+                        args.Request.Headers.SetHeader("Sec-CH-UA-Full-Version-List",
+                            chFull.Replace("Microsoft Edge", "Google Chrome", StringComparison.OrdinalIgnoreCase));
+                    }
+                }
+            }
+            catch { }
+
             if (!isAdBlockEnabled()) return;
             if (controller.IsCurrentPageCompatible()) return;
 

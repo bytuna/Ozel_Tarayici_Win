@@ -97,6 +97,7 @@ public partial class MainWindow : Window
     private string _selectedGroupColorHex = "#00B37E";
 
     private string? _lastDownloadPath;
+    private DateTime _lastNavActionAt = DateTime.MinValue;
     private string _lastNotifiedPrayer = string.Empty;
     private DateTime _lastWeatherRefreshDate = DateTime.Today;
     private DateTime _lastWeatherRefreshAt = DateTime.Now;
@@ -617,6 +618,7 @@ public partial class MainWindow : Window
         }
         else
         {
+            if (group.IsCollapsed) group.IsCollapsed = false;
             group.Tabs.Add(tab);
             SortTabsByGroup();
         }
@@ -625,6 +627,7 @@ public partial class MainWindow : Window
         if (switchTo)
         {
             SwitchToTab(tab);
+            ScrollTabIntoView(tab);
             if (tab.IsHome && !_isInitializingSession)
             {
                 Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
@@ -733,6 +736,31 @@ public partial class MainWindow : Window
             else if (msg == "__shortcut_esc")
             {
                 Dispatcher.BeginInvoke(CloseAllOverlaysAndPopups);
+            }
+            else if (msg == "__shortcut_d")
+            {
+                Dispatcher.BeginInvoke(BookmarkCurrentTab);
+            }
+            else if (msg == "__shortcut_tab_next")
+            {
+                Dispatcher.BeginInvoke(() => SwitchRelativeTab(1));
+            }
+            else if (msg == "__shortcut_tab_prev")
+            {
+                Dispatcher.BeginInvoke(() => SwitchRelativeTab(-1));
+            }
+            else if (msg.StartsWith("__shortcut_tab_", StringComparison.Ordinal) &&
+                     int.TryParse(msg.AsSpan("__shortcut_tab_".Length), out var tabNum))
+            {
+                Dispatcher.BeginInvoke(() => SwitchToTabNumber(tabNum));
+            }
+            else if (msg == "__nav_back")
+            {
+                Dispatcher.BeginInvoke(() => BtnBack_Click(this, new RoutedEventArgs()));
+            }
+            else if (msg == "__nav_forward")
+            {
+                Dispatcher.BeginInvoke(() => BtnForward_Click(this, new RoutedEventArgs()));
             }
             else if (!tab.IsIncognito && msg.StartsWith("{", StringComparison.Ordinal))
             {
@@ -1208,6 +1236,26 @@ public partial class MainWindow : Window
         BtnBack.IsEnabled = _activeTab.CanGoBack || !_activeTab.IsHome;
         BtnForward.IsEnabled = _activeTab.CanGoForward;
         LoadingBadge.Visibility = _activeTab.IsLoading ? Visibility.Visible : Visibility.Collapsed;
+
+        if (UrlSecurityBadge is not null)
+        {
+            if (_activeTab.IsHome || string.IsNullOrWhiteSpace(_activeTab.Url))
+            {
+                UrlSecurityBadge.Visibility = Visibility.Collapsed;
+            }
+            else if (_activeTab.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                UrlSecurityIcon.Text = "🔒";
+                UrlSecurityBadge.ToolTip = "Güvenli HTTPS Bağlantısı";
+                UrlSecurityBadge.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                UrlSecurityIcon.Text = "ⓘ";
+                UrlSecurityBadge.ToolTip = "Güvenli Olmayan HTTP Bağlantısı";
+                UrlSecurityBadge.Visibility = Visibility.Visible;
+            }
+        }
         UpdateSiteShieldAndExternalButtons();
     }
 
@@ -2499,6 +2547,49 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ScrollTabIntoView(BrowserTabItem tab)
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            try
+            {
+                if (tab.IsIncognito)
+                {
+                    if (IncognitoTabsItemsControl.ItemContainerGenerator.ContainerFromItem(tab) is FrameworkElement incEl)
+                    {
+                        incEl.BringIntoView();
+                    }
+                    return;
+                }
+
+                var group = _groups.FirstOrDefault(g => g.Id == tab.GroupId);
+                if (group is null) return;
+                if (GroupsItemsControl.ItemContainerGenerator.ContainerFromItem(group) is FrameworkElement grpContainer)
+                {
+                    var childItemsControl = FindVisualChild<ItemsControl>(grpContainer);
+                    if (childItemsControl?.ItemContainerGenerator.ContainerFromItem(tab) is FrameworkElement tabEl)
+                    {
+                        tabEl.BringIntoView();
+                    }
+                }
+            }
+            catch { }
+        }));
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        var count = VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T typed) return typed;
+            var nested = FindVisualChild<T>(child);
+            if (nested is not null) return nested;
+        }
+        return null;
+    }
+
     private void TabsScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (TabsScrollViewer.ScrollableWidth > 0)
@@ -3364,13 +3455,27 @@ public partial class MainWindow : Window
     private void BtnBack_Click(object sender, RoutedEventArgs e)
     {
         if (_activeTab is null) return;
+        var now = DateTime.UtcNow;
+        if ((now - _lastNavActionAt).TotalMilliseconds < 250) return;
+        _lastNavActionAt = now;
+
         var core = _activeTab.WebView?.CoreWebView2;
-        if (core is not null && core.CanGoBack) core.GoBack();
-        else if (!_activeTab.IsHome) NavigateActiveTab("homepage");
+        if (core is not null && core.CanGoBack)
+        {
+            core.GoBack();
+        }
+        else if (!_activeTab.IsHome && !_activeTab.IsLoading)
+        {
+            NavigateActiveTab("homepage");
+        }
     }
 
     private void BtnForward_Click(object sender, RoutedEventArgs e)
     {
+        var now = DateTime.UtcNow;
+        if ((now - _lastNavActionAt).TotalMilliseconds < 250) return;
+        _lastNavActionAt = now;
+
         var core = _activeTab?.WebView?.CoreWebView2;
         if (core is not null && core.CanGoForward)
         {
@@ -4963,6 +5068,31 @@ public partial class MainWindow : Window
             e.Handled = true;
             await OpenFindUiAsync(toggleIfOpen: false);
         }
+        else if (ctrl && !shift && !alt && e.Key == Key.D)
+        {
+            e.Handled = true;
+            BookmarkCurrentTab();
+        }
+        else if (ctrl && !alt && e.Key == Key.Tab)
+        {
+            e.Handled = true;
+            SwitchRelativeTab(shift ? -1 : 1);
+        }
+        else if (ctrl && !shift && !alt && e.Key >= Key.D1 && e.Key <= Key.D9)
+        {
+            e.Handled = true;
+            SwitchToTabNumber((e.Key - Key.D1) + 1);
+        }
+        else if (!ctrl && !shift && alt && e.Key == Key.Left)
+        {
+            e.Handled = true;
+            BtnBack_Click(sender, e);
+        }
+        else if (!ctrl && !shift && alt && e.Key == Key.Right)
+        {
+            e.Handled = true;
+            BtnForward_Click(sender, e);
+        }
         else if (ctrl && !shift && !alt && (e.Key == Key.OemPlus || e.Key == Key.Add))
         {
             e.Handled = true;
@@ -5135,6 +5265,40 @@ public partial class MainWindow : Window
         return !string.IsNullOrWhiteSpace(url) &&
                Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) &&
                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+    }
+
+    private void SwitchRelativeTab(int delta)
+    {
+        if (_tabs.Count <= 1 || _activeTab is null) return;
+        var idx = _tabs.IndexOf(_activeTab);
+        if (idx < 0) return;
+        var next = (idx + delta + _tabs.Count) % _tabs.Count;
+        SwitchToTab(_tabs[next]);
+        ScrollTabIntoView(_tabs[next]);
+    }
+
+    private void SwitchToTabNumber(int number1Based)
+    {
+        if (_tabs.Count == 0) return;
+        var target = number1Based == 9
+            ? _tabs[^1]
+            : _tabs[Math.Clamp(number1Based - 1, 0, _tabs.Count - 1)];
+        SwitchToTab(target);
+        ScrollTabIntoView(target);
+    }
+
+    private void BookmarkCurrentTab()
+    {
+        if (_activeTab is null || _activeTab.IsHome || !IsHttpOrHttpsUrl(_activeTab.Url)) return;
+        if (_bookmarks.Any(b => string.Equals(b.Url, _activeTab.Url, StringComparison.OrdinalIgnoreCase)))
+        {
+            MessageBox.Show("Bu sayfa zaten yer imlerinizde kayıtlı.", "Yer İmleri", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var bm = new BookmarkItem { Title = string.IsNullOrWhiteSpace(_activeTab.Title) ? _activeTab.Url : _activeTab.Title, Url = _activeTab.Url };
+        _bookmarks.Add(bm);
+        SaveCurrentSessionState();
+        MessageBox.Show($"⭐ '{bm.Title}' yer imlerine eklendi.", "Yer İmleri", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private static T? FindVisualParent<T>(DependencyObject? child) where T : DependencyObject
