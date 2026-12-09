@@ -46,3 +46,14 @@ dotnet publish OzelTarayici.csproj -c Release -r win-x64 --self-contained true -
 
 ### Masaüstü ve Başlat Menüsü Kurulumu
 Derleme sonrası `OzelTarayici_Kurulum.ps1` betiğini çalıştırarak uygulamayı `%LocalAppData%\Programs\OzelTarayici` altına kurabilir ve Masaüstü / Başlat Menüsü kısayollarını oluşturabilirsiniz.
+
+### Diğer PC'de Güncelleme ve Çalıştırma
+Diğer bilgisayarda **Özel Tarayıcı** açıksa önce kapatın, ardından proje klasöründe PowerShell'i açıp şu 3 komutu sırayla çalıştırın:
+
+```powershell
+git pull
+dotnet publish OzelTarayici.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -o publish
+powershell -ExecutionPolicy Bypass -File .\OzelTarayici_Kurulum.ps1
+```
+
+> **Not:** `dotnet` komutu sistem `PATH`'inde tanımlı değilse 2. satırda `dotnet` yerine `%USERPROFILE%\.dotnet\dotnet.exe` kullanın. Google Senkronizasyonu için ilk açılışta **Ayarlar → Google Senkronizasyonu → ⚙️ → Client Secret** alanına istemci sırrını girip Google hesabınızla giriş yapmanız yeterlidir.
