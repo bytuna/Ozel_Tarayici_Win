@@ -27,7 +27,8 @@
 * **Canlı Gösterge Paneli:** LED dijital saat, `open-meteo` canlı hava durumu (il/ilçe seçimi + otomatik konum), Diyanet uyumlu (`aladhan.com`) ezan vakitleri, geri sayım ve vakit girdiğinde sesli bildirim.
 * **Verimlilik Araçları:** Hızlı yer imleri, tarih/saat seçicili **Zamanlı Hatırlatıcılar** (sağ altta sesli *Ertele / Tamam* popup'ı) ve renk seçilebilen, düzenlenebilen, 3D sürükle-bırak **Yapışkan Notlar**.
 * **✨ Gemini Asistan & Özetle:** Sağda açılan gömülü Gemini paneli ve tek tıkla aktif sayfayı özetleme.
-* **🌐 Sağ Tık Çeviri & Araçlar:** Seçili metni anında Türkçeye/İngilizceye çevirme, Google'da arama, Gemini'ye sorma, sayfa QR kodu üretme (`QRCoder`), bölgesel ekran kırpma ve `Ctrl+P` yazdırma.
+* **🌐 Sağ Tık Çeviri & Araçlar:** Seçili metni anında Türkçeye/İngilizceye çevirme, Google'da arama, Gemini'ye sorma, sayfa QR kodu üretme (`QRCoder`), bölgesel ekran kırpma, **`📄 Sayfayı PDF Olarak Kaydet`** (vektörel PDF), **`Ctrl+Shift+R` / `Ctrl+F5`** önbelleksiz yenileme ve `Ctrl+P` yazdırma.
+* **ℹ️ Sürüm Bilgisi & Hata Logları:** Ayarlar çekmecesinin en altında güncel uygulama/WebView2 sürümü, günlük dönen hata kayıtları (`%LocalAppData%\OzelTarayici\Logs\`) ve uygulama içi **Log Görüntüleyici** (C# / WebView2 / indirme / sayfa içi JS hataları).
 * **⚡ Sistem & Bellek Optimizasyonu:** Tek tıkla arka plan sekmelerini uyutma, `EmptyWorkingSet` bellek sıkıştırma ve zaman aralıklı (`1 saat / 1 gün / 1 hafta / komple`) geçmiş temizleme.
 
 ---
@@ -56,4 +57,9 @@ dotnet publish OzelTarayici.csproj -c Release -r win-x64 --self-contained true -
 powershell -ExecutionPolicy Bypass -File .\OzelTarayici_Kurulum.ps1
 ```
 
-> **Not:** `dotnet` komutu sistem `PATH`'inde tanımlı değilse 2. satırda `dotnet` yerine `%USERPROFILE%\.dotnet\dotnet.exe` kullanın. Google Senkronizasyonu için ilk açılışta **Ayarlar → Google Senkronizasyonu → ⚙️ → Client Secret** alanına istemci sırrını girip Google hesabınızla giriş yapmanız yeterlidir.
+> **Diğer PC İçin Önemli Kullanım Notları (`v1.0.11`):**
+> * `dotnet` komutu sistem `PATH`'inde tanımlı değilse 2. satırda `dotnet` yerine `%USERPROFILE%\.dotnet\dotnet.exe` kullanın.
+> * **Oturum Atma / Giriş Döngüsü Yaşamamak İçin:** Ayarlar → *Gizlilik Kalkanı* altındaki **"Her Sayfada Site Çerezlerini Sil (Oturumları Kapatır)"** seçeneğinin **kapalı** olduğundan emin olun (aksi halde JLCPCB vb. sitelerde her sayfa yüklenişinde oturum çerezi silinir).
+> * **Fatura / Sözleşme PDF İndirme:** Sitenin kendi JS `Download` butonu CDN/CORS hatası verirse sayfa üzerinde **Sağ Tık → `📄 Sayfayı PDF Olarak Kaydet`** (veya `Ctrl+P`) ile metni seçilebilir net vektörel PDF olarak doğrudan indirebilirsiniz.
+> * **Sürüm & Hata Takibi:** Güncellemenin doğru yüklendiğini **Ayarlar** çekmecesinin en altındaki sürüm rozetinden (`v1.0.11`) doğrulayabilir, sorun yaşarsanız **📋 Logları Gör** veya **📂 Log Klasörü** üzerinden kayıtları inceleyebilirsiniz.
+> * **Google Senkronizasyonu:** İlk açılışta **Ayarlar → Google Senkronizasyonu → ⚙️ → Client Secret** alanına istemci sırrını girip Google hesabınızla giriş yapmanız yeterlidir.

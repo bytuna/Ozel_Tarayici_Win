@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text.RegularExpressions;
 using Microsoft.Web.WebView2.Core;
 
 namespace OzelTarayici.Services;
@@ -100,17 +99,6 @@ public sealed class WebViewPrivacyController
             _core.Settings.AreHostObjectsAllowed = false;
             _core.Settings.IsWebMessageEnabled = !compatible;
             _core.Settings.AreBrowserAcceleratorKeysEnabled = compatible || isPdf;
-
-            try
-            {
-                _core.Profile.PreferredTrackingPreventionLevel = _isTrackingPreventionEnabled()
-                    ? CoreWebView2TrackingPreventionLevel.Balanced
-                    : CoreWebView2TrackingPreventionLevel.Basic;
-            }
-            catch
-            {
-                // Eski WebView2 çalışma zamanı desteklemiyorsa geç
-            }
 
             if (compatible)
             {
@@ -321,6 +309,14 @@ public static class WebViewPrivacyService
                 e.preventDefault();
                 e.stopPropagation();
                 window.chrome?.webview?.postMessage(e.key === 'ArrowLeft' ? '__nav_back' : '__nav_forward');
+              } else if (e.ctrlKey && e.shiftKey && !e.altKey && (e.key || '').toLowerCase() === 'r') {
+                e.preventDefault();
+                e.stopPropagation();
+                window.chrome?.webview?.postMessage('__shortcut_hard_r');
+              } else if (e.key === 'F5' && e.ctrlKey && !e.altKey) {
+                e.preventDefault();
+                e.stopPropagation();
+                window.chrome?.webview?.postMessage('__shortcut_hard_r');
               } else if (e.key === 'F5' && !e.ctrlKey && !e.altKey) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -329,6 +325,36 @@ public static class WebViewPrivacyService
                 window.chrome?.webview?.postMessage('__shortcut_esc');
               }
             }, true);
+
+            const seenErrors = new Set();
+            const reportPageErr = (kind, msg, src) => {
+              try {
+                const text = String(msg || '').trim().slice(0, 450);
+                if (!text || seenErrors.size >= 15) return;
+                const key = kind + '|' + text;
+                if (seenErrors.has(key)) return;
+                seenErrors.add(key);
+                window.chrome?.webview?.postMessage(JSON.stringify({
+                  type: '__page_error',
+                  kind,
+                  message: text,
+                  source: String(src || '').slice(0, 220)
+                }));
+              } catch {}
+            };
+            window.addEventListener('error', (e) => {
+              if (e && e.message) {
+                const loc = (e.filename || '') + (e.lineno ? ':' + e.lineno : '');
+                reportPageErr('JS', e.message, loc);
+              }
+            });
+            window.addEventListener('unhandledrejection', (e) => {
+              const r = e ? e.reason : null;
+              const msg = r && r.message
+                ? (r.name ? r.name + ': ' + r.message : r.message)
+                : String(r || 'Unhandled promise rejection');
+              reportPageErr('Promise', msg, '');
+            });
           } catch {}
         })();
         """;
@@ -495,18 +521,6 @@ public static class WebViewPrivacyService
             isCompatibleUrl,
             isIncognito);
 
-        try
-        {
-            var ua = core.Settings.UserAgent ?? string.Empty;
-            var chromeUa = Regex.Replace(ua, @"\s+Edg/[^\s]+", string.Empty).Trim();
-            if (!string.IsNullOrEmpty(chromeUa) && chromeUa != ua)
-            {
-                core.Settings.UserAgent = chromeUa;
-            }
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(ChromeIdentityScript);
-        }
-        catch { }
-
         await controller.PrepareForNavigationAsync(initialUrl);
 
         core.NavigationStarting += (_, args) =>
@@ -514,32 +528,19 @@ public static class WebViewPrivacyService
             controller.HandleNavigationStarting(args.Uri);
         };
 
-        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
-        core.WebResourceRequested += (_, args) =>
+        // Yalnızca bilinen reklam/tracker domainleri filtrelenir; normal sitelerin
+        // belge, oturum/SSO yönlendirme, görsel, CORS ve Fetch/XHR trafiğine hiç dokunulmaz.
+        foreach (var blocked in BlockedDomains)
         {
             try
             {
-                if (args.Request.Headers.Contains("Sec-CH-UA"))
-                {
-                    var chUa = args.Request.Headers.GetHeader("Sec-CH-UA");
-                    if (chUa.Contains("Microsoft Edge", StringComparison.OrdinalIgnoreCase))
-                    {
-                        args.Request.Headers.SetHeader("Sec-CH-UA",
-                            chUa.Replace("Microsoft Edge", "Google Chrome", StringComparison.OrdinalIgnoreCase));
-                    }
-                }
-                if (args.Request.Headers.Contains("Sec-CH-UA-Full-Version-List"))
-                {
-                    var chFull = args.Request.Headers.GetHeader("Sec-CH-UA-Full-Version-List");
-                    if (chFull.Contains("Microsoft Edge", StringComparison.OrdinalIgnoreCase))
-                    {
-                        args.Request.Headers.SetHeader("Sec-CH-UA-Full-Version-List",
-                            chFull.Replace("Microsoft Edge", "Google Chrome", StringComparison.OrdinalIgnoreCase));
-                    }
-                }
+                core.AddWebResourceRequestedFilter($"*://*{blocked}*", CoreWebView2WebResourceContext.All);
             }
             catch { }
+        }
 
+        core.WebResourceRequested += (_, args) =>
+        {
             if (!isAdBlockEnabled()) return;
             if (controller.IsCurrentPageCompatible()) return;
 

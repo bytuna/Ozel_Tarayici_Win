@@ -47,9 +47,10 @@ public static class SessionStorageService
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
             // Bozuk oturum dosyasında varsayılan oturumla devam et
+            ErrorLogService.LogError("SessionStorage.Load", "Oturum dosyası yüklenemedi, varsayılan oturumla devam ediliyor", ex);
         }
 
         return new AppSessionData();
@@ -72,9 +73,10 @@ public static class SessionStorageService
             File.WriteAllText(tmpFile, json);
             File.Move(tmpFile, SessionFile, overwrite: true);
         }
-        catch
+        catch (Exception ex)
         {
             // Disk yazma hatalarında uygulamayı kilitleme
+            ErrorLogService.LogError("SessionStorage.Save", "Oturum dosyası diske yazılamadı", ex);
         }
     }
 

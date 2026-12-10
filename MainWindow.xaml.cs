@@ -49,6 +49,7 @@ public partial class MainWindow : Window
     private BrowserTabItem? _activeTab;
     private BrowserTabItem? _splitTab;
     private CoreWebView2Environment? _defaultEnv;
+    private CoreWebView2Environment? _incognitoEnv;
     private PrayerTimesInfo? _todayPrayerTimes;
     private List<LocationSearchResult> _locationSearchResults = new();
     private CancellationTokenSource? _suggestCts;
@@ -649,14 +650,68 @@ public partial class MainWindow : Window
         return tab;
     }
 
-    private async Task InitializeWebViewForTabAsync(BrowserTabItem tab)
+    private async Task<BrowserTabItem> CreateTabForNewWindowAsync(
+        string? initialUrl,
+        string groupId,
+        bool isIncognito,
+        CoreWebView2Environment sharedEnv)
+    {
+        var group = _groups.FirstOrDefault(g => g.Id == groupId) ?? _groups.First();
+        var displayUrl = string.IsNullOrWhiteSpace(initialUrl) ? "about:blank" : initialUrl;
+        var tab = new BrowserTabItem
+        {
+            Url = displayUrl,
+            IsHome = false,
+            Title = "Yükleniyor...",
+            IsIncognito = isIncognito,
+            GroupId = group.Id,
+            GroupColorHex = group.ColorHex
+        };
+
+        var webView = new WebView2 { Visibility = Visibility.Collapsed };
+        tab.WebView = webView;
+        Grid.SetColumn(webView, 0);
+        WebAreaGrid.Children.Add(webView);
+        _tabs.Add(tab);
+        if (isIncognito)
+        {
+            _incognitoTabs.Add(tab);
+        }
+        else
+        {
+            if (group.IsCollapsed) group.IsCollapsed = false;
+            group.Tabs.Add(tab);
+            SortTabsByGroup();
+        }
+        RefreshTabBarVisibility();
+        SwitchToTab(tab);
+        ScrollTabIntoView(tab);
+
+        await InitializeWebViewForTabAsync(tab, sharedEnv);
+        if (!_isInitializingSession) SaveCurrentSessionState();
+        return tab;
+    }
+
+    private async Task InitializeWebViewForTabAsync(BrowserTabItem tab, CoreWebView2Environment? explicitEnv = null)
     {
         var webView = tab.WebView;
         if (webView is null) return;
 
-        var env = tab.IsIncognito
-            ? await CoreWebView2Environment.CreateAsync(null, SessionStorageService.GetUserDataFolder(true))
-            : _defaultEnv ?? await CoreWebView2Environment.CreateAsync(null, SessionStorageService.GetUserDataFolder(false));
+        CoreWebView2Environment env;
+        if (explicitEnv is not null)
+        {
+            env = explicitEnv;
+        }
+        else if (tab.IsIncognito)
+        {
+            _incognitoEnv ??= await CoreWebView2Environment.CreateAsync(null, SessionStorageService.GetUserDataFolder(true));
+            env = _incognitoEnv;
+        }
+        else
+        {
+            _defaultEnv ??= await CoreWebView2Environment.CreateAsync(null, SessionStorageService.GetUserDataFolder(false));
+            env = _defaultEnv;
+        }
 
         if (!_tabs.Contains(tab) || tab.IsSleeping || tab.WebView != webView)
         {
@@ -733,6 +788,10 @@ public partial class MainWindow : Window
             {
                 Dispatcher.BeginInvoke(() => BtnReload_Click(this, new RoutedEventArgs()));
             }
+            else if (msg == "__shortcut_hard_r")
+            {
+                Dispatcher.BeginInvoke(() => _ = HardReloadActiveTabAsync());
+            }
             else if (msg == "__shortcut_esc")
             {
                 Dispatcher.BeginInvoke(CloseAllOverlaysAndPopups);
@@ -762,13 +821,13 @@ public partial class MainWindow : Window
             {
                 Dispatcher.BeginInvoke(() => BtnForward_Click(this, new RoutedEventArgs()));
             }
-            else if (!tab.IsIncognito && msg.StartsWith("{", StringComparison.Ordinal))
+            else if (msg.StartsWith("{", StringComparison.Ordinal))
             {
                 var sourceUrl = msgArgs.Source ?? string.Empty;
                 if (Uri.TryCreate(sourceUrl, UriKind.Absolute, out var msgUri) &&
                     (msgUri.Scheme == Uri.UriSchemeHttp || msgUri.Scheme == Uri.UriSchemeHttps))
                 {
-                    Dispatcher.BeginInvoke(() => HandleWebJsonMessage(msg, msgUri.Host));
+                    Dispatcher.BeginInvoke(() => HandleWebJsonMessage(msg, msgUri.Host, tab.IsIncognito));
                 }
             }
         };
@@ -781,6 +840,8 @@ public partial class MainWindow : Window
             IsUrlCompatible,
             isIncognito: tab.IsIncognito,
             initialUrl: tab.IsHome ? null : NormalizeUrl(tab.Url));
+
+        if (tab == _activeTab) ApplyProfileTrackingPrevention(core, tab.Url);
 
         core.DocumentTitleChanged += (_, _) =>
         {
@@ -818,7 +879,11 @@ public partial class MainWindow : Window
                     _isFindSessionActive = false;
                 }
                 tab.IsLoading = true;
-                if (tab == _activeTab) LoadingBadge.Visibility = Visibility.Visible;
+                if (tab == _activeTab)
+                {
+                    LoadingBadge.Visibility = Visibility.Visible;
+                    ApplyProfileTrackingPrevention(core, lastNavigatingUri);
+                }
             });
         };
 
@@ -850,8 +915,15 @@ public partial class MainWindow : Window
             catch { }
         };
 
-        core.NavigationCompleted += async (_, _) =>
+        core.NavigationCompleted += async (_, navArgs) =>
         {
+            if (!navArgs.IsSuccess &&
+                navArgs.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled &&
+                navArgs.WebErrorStatus != CoreWebView2WebErrorStatus.ConnectionAborted)
+            {
+                ErrorLogService.LogWarning("Navigation", $"Yükleme hatası: {navArgs.WebErrorStatus} | URL: {core.Source}");
+            }
+
             if (!tab.IsPdfDocument && WebViewPrivacyService.IsPdfUrl(core.Source))
             {
                 tab.IsPdfDocument = true;
@@ -952,17 +1024,53 @@ public partial class MainWindow : Window
             });
         };
 
-        core.NewWindowRequested += (_, args) =>
+        core.NewWindowRequested += async (_, args) =>
         {
-            args.Handled = true;
-            var targetUrl = args.Uri;
+            var deferral = args.GetDeferral();
+            try
+            {
+                var targetUrl = args.Uri ?? string.Empty;
+                var newTab = await CreateTabForNewWindowAsync(targetUrl, tab.GroupId, tab.IsIncognito, core.Environment);
+                if (newTab?.WebView?.CoreWebView2 is not null)
+                {
+                    args.NewWindow = newTab.WebView.CoreWebView2;
+                    args.Handled = true;
+                }
+            }
+            catch
+            {
+                // Hata durumunda WebView2 varsayılan pencere davranışına düşsün
+            }
+            finally
+            {
+                deferral.Complete();
+            }
+        };
+
+        core.WindowCloseRequested += (_, _) =>
+        {
             Dispatcher.BeginInvoke(() =>
             {
-                if (!string.IsNullOrWhiteSpace(targetUrl))
+                if (_tabs.Contains(tab) && !tab.IsPinned)
                 {
-                    _ = CreateTabAsync(targetUrl, tab.GroupId, tab.IsIncognito, switchTo: true);
+                    CloseTab(tab);
                 }
             });
+        };
+
+        core.PermissionRequested += (_, permArgs) =>
+        {
+            if (permArgs.PermissionKind == CoreWebView2PermissionKind.MultipleAutomaticDownloads)
+            {
+                permArgs.State = CoreWebView2PermissionState.Allow;
+            }
+        };
+
+        core.ProcessFailed += (_, pfArgs) =>
+        {
+            ErrorLogService.LogError(
+                "WebView2.ProcessFailed",
+                $"Kind={pfArgs.ProcessFailedKind}, Reason={pfArgs.Reason}, ExitCode={pfArgs.ExitCode}, Url={core.Source}");
         };
 
         core.IsMutedChanged += (_, _) => Dispatcher.BeginInvoke(() => tab.IsMuted = core.IsMuted);
@@ -971,75 +1079,115 @@ public partial class MainWindow : Window
 
         core.DownloadStarting += (_, args) =>
         {
-            Dispatcher.BeginInvoke(() =>
+            var op = args.DownloadOperation;
+            var resultFilePath = args.ResultFilePath;
+            if (string.IsNullOrWhiteSpace(resultFilePath))
             {
-                var op = args.DownloadOperation;
-                _lastDownloadPath = args.ResultFilePath;
-
-                DownloadFileNameText.Text = Path.GetFileName(args.ResultFilePath);
-                DownloadProgressBar.Value = 0;
-                DownloadPercentText.Text = "%0";
-                BtnOpenDownloadFolder.Visibility = Visibility.Collapsed;
-                DownloadPill.Visibility = Visibility.Visible;
-
-                EventHandler<object>? onBytesChanged = null;
-                EventHandler<object>? onStateChanged = null;
-
-                onBytesChanged = (_, _) =>
+                resultFilePath = Path.Combine(
+                    SessionStorageService.GetDownloadsFolder(),
+                    $"indirme_{DateTime.Now:yyyyMMdd_HHmmss}");
+                args.ResultFilePath = resultFilePath;
+            }
+            else
+            {
+                try
                 {
-                    Dispatcher.BeginInvoke(() =>
-                    {
-                        var total = (long)(op.TotalBytesToReceive ?? 0);
-                        var received = op.BytesReceived;
-                        var percent = total > 0 ? (int)Math.Round((double)received * 100 / total) : 0;
-                        DownloadProgressBar.Value = percent;
-                        DownloadPercentText.Text = $"%{percent}";
-                    });
-                };
+                    var dir = Path.GetDirectoryName(resultFilePath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                }
+                catch { }
+            }
 
-                onStateChanged = (_, _) =>
+            var fileName = Path.GetFileName(resultFilePath);
+            _lastDownloadPath = resultFilePath;
+
+            DownloadFileNameText.Text = fileName;
+            DownloadProgressBar.Value = 0;
+            DownloadPercentText.Text = "%0";
+            BtnOpenDownloadFolder.Visibility = Visibility.Collapsed;
+            DownloadPill.Visibility = Visibility.Visible;
+
+            var finalized = false;
+            EventHandler<object>? onBytesChanged = null;
+            EventHandler<object>? onStateChanged = null;
+
+            void HandleDownloadState()
+            {
+                if (finalized) return;
+
+                if (op.State == CoreWebView2DownloadState.Completed)
                 {
-                    Dispatcher.BeginInvoke(() =>
+                    finalized = true;
+                    op.BytesReceivedChanged -= onBytesChanged;
+                    op.StateChanged -= onStateChanged;
+
+                    _lastDownloadPath = resultFilePath;
+                    DownloadFileNameText.Text = fileName;
+                    DownloadProgressBar.Value = 100;
+                    DownloadPercentText.Text = "Tamam";
+                    BtnOpenDownloadFolder.Visibility = Visibility.Visible;
+                    DownloadPill.Visibility = Visibility.Visible;
+
+                    if (!tab.IsIncognito)
                     {
-                        if (op.State == CoreWebView2DownloadState.Completed)
+                        var rec = new DownloadRecord
                         {
-                            op.BytesReceivedChanged -= onBytesChanged;
-                            op.StateChanged -= onStateChanged;
+                            FileName = fileName,
+                            SavePath = resultFilePath,
+                            TotalBytes = (long)(op.TotalBytesToReceive ?? (ulong)Math.Max(0, op.BytesReceived)),
+                            DownloadedAt = DateTime.Now,
+                            State = "Tamamlandı"
+                        };
+                        _sessionData.Downloads.Insert(0, rec);
+                        if (_sessionData.Downloads.Count > 200) _sessionData.Downloads.RemoveAt(_sessionData.Downloads.Count - 1);
+                        _downloads.Insert(0, rec);
+                        if (_downloads.Count > 200) _downloads.RemoveAt(_downloads.Count - 1);
+                        SaveCurrentSessionState();
+                    }
+                }
+                else if (op.State == CoreWebView2DownloadState.Interrupted)
+                {
+                    finalized = true;
+                    op.BytesReceivedChanged -= onBytesChanged;
+                    op.StateChanged -= onStateChanged;
 
-                            DownloadProgressBar.Value = 100;
-                            DownloadPercentText.Text = "Tamam";
-                            BtnOpenDownloadFolder.Visibility = Visibility.Visible;
+                    if (op.InterruptReason == CoreWebView2DownloadInterruptReason.UserCanceled)
+                    {
+                        DownloadPercentText.Text = "İptal";
+                        DownloadPill.Visibility = Visibility.Collapsed;
+                    }
+                    else
+                    {
+                        ErrorLogService.LogError("Download", $"İndirme kesildi: Dosya={fileName}, Sebep={op.InterruptReason}, Uri={op.Uri}");
+                        DownloadPercentText.Text = "Hata";
+                        DownloadPill.ToolTip = $"İndirme kesildi: {op.InterruptReason}";
+                        DownloadPill.Visibility = Visibility.Visible;
+                    }
+                }
+            }
 
-                            if (!tab.IsIncognito)
-                            {
-                                var rec = new DownloadRecord
-                                {
-                                    FileName = Path.GetFileName(args.ResultFilePath),
-                                    SavePath = args.ResultFilePath,
-                                    TotalBytes = (long)(op.TotalBytesToReceive ?? 0),
-                                    DownloadedAt = DateTime.Now,
-                                    State = "Tamamlandı"
-                                };
-                                _sessionData.Downloads.Insert(0, rec);
-                                if (_sessionData.Downloads.Count > 200) _sessionData.Downloads.RemoveAt(_sessionData.Downloads.Count - 1);
-                                _downloads.Insert(0, rec);
-                                if (_downloads.Count > 200) _downloads.RemoveAt(_downloads.Count - 1);
-                                SaveCurrentSessionState();
-                            }
-                        }
-                        else if (op.State == CoreWebView2DownloadState.Interrupted)
-                        {
-                            op.BytesReceivedChanged -= onBytesChanged;
-                            op.StateChanged -= onStateChanged;
-                            DownloadPercentText.Text = "İptal";
-                            DownloadPill.Visibility = Visibility.Collapsed;
-                        }
-                    });
-                };
+            onBytesChanged = (_, _) =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (finalized) return;
+                    var total = (long)(op.TotalBytesToReceive ?? 0);
+                    var received = op.BytesReceived;
+                    var percent = total > 0 ? (int)Math.Clamp(Math.Round((double)received * 100 / total), 0, 100) : 0;
+                    DownloadProgressBar.Value = percent;
+                    DownloadPercentText.Text = total > 0 ? $"%{percent}" : "...";
+                });
+            };
 
-                op.BytesReceivedChanged += onBytesChanged;
-                op.StateChanged += onStateChanged;
-            });
+            onStateChanged = (_, _) => Dispatcher.BeginInvoke(HandleDownloadState);
+
+            op.BytesReceivedChanged += onBytesChanged;
+            op.StateChanged += onStateChanged;
+
+            if (op.State != CoreWebView2DownloadState.InProgress)
+            {
+                HandleDownloadState();
+            }
         };
     }
 
@@ -1111,6 +1259,7 @@ public partial class MainWindow : Window
             RefreshWebViewHosts();
             RefreshTabBarVisibility();
             UpdateAddressAndNavState();
+            ApplyProfileTrackingPrevention(_activeTab.WebView?.CoreWebView2, _activeTab.Url);
         }
         catch { }
     }
@@ -1360,7 +1509,11 @@ public partial class MainWindow : Window
     private static string NormalizeUrl(string input)
     {
         if (input.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-            input.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            input.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+            input.StartsWith("blob:", StringComparison.OrdinalIgnoreCase) ||
+            input.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
+            input.StartsWith("file://", StringComparison.OrdinalIgnoreCase) ||
+            input.StartsWith("about:", StringComparison.OrdinalIgnoreCase))
         {
             return input;
         }
@@ -2658,13 +2811,31 @@ public partial class MainWindow : Window
         PwdPassBox.Text = new string(buffer);
     }
 
-    private void HandleWebJsonMessage(string json, string verifiedHost)
+    private void HandleWebJsonMessage(string json, string verifiedHost, bool isIncognito = false)
     {
         try
         {
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            if (!root.TryGetProperty("type", out var t) || t.GetString() != "__pwd_capture") return;
+            if (!root.TryGetProperty("type", out var t)) return;
+            var msgType = t.GetString();
+
+            if (msgType == "__page_error")
+            {
+                var kind = root.TryGetProperty("kind", out var k) ? k.GetString() ?? "JS" : "JS";
+                var message = root.TryGetProperty("message", out var m) ? m.GetString() ?? string.Empty : string.Empty;
+                var src = root.TryGetProperty("source", out var s) ? s.GetString() ?? string.Empty : string.Empty;
+                if (string.IsNullOrWhiteSpace(message)) return;
+
+                var hostLabel = isIncognito ? "incognito" : verifiedHost;
+                var details = string.IsNullOrWhiteSpace(src) || isIncognito
+                    ? $"({hostLabel}) {message}"
+                    : $"({hostLabel}) {message} [{src}]";
+                ErrorLogService.LogError($"WebPage.{kind}", details);
+                return;
+            }
+
+            if (isIncognito || msgType != "__pwd_capture") return;
 
             var site = verifiedHost;
             var user = root.TryGetProperty("user", out var u) ? u.GetString() ?? "" : "";
@@ -3490,7 +3661,34 @@ public partial class MainWindow : Window
 
     private void BtnReload_Click(object sender, RoutedEventArgs e)
     {
-        if (_activeTab is not null && !_activeTab.IsHome) _activeTab.WebView?.CoreWebView2?.Reload();
+        if (_activeTab is null || _activeTab.IsHome) return;
+        var shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+        if (shift)
+        {
+            _ = HardReloadActiveTabAsync();
+        }
+        else
+        {
+            _activeTab.WebView?.CoreWebView2?.Reload();
+        }
+    }
+
+    private Task HardReloadActiveTabAsync()
+    {
+        if (_activeTab?.WebView?.CoreWebView2 is null || _activeTab.IsHome) return Task.CompletedTask;
+        return HardReloadCoreAsync(_activeTab.WebView.CoreWebView2);
+    }
+
+    private static async Task HardReloadCoreAsync(CoreWebView2 core)
+    {
+        try
+        {
+            await core.CallDevToolsProtocolMethodAsync("Page.reload", "{\"ignoreCache\":true}");
+        }
+        catch
+        {
+            try { core.Reload(); } catch { }
+        }
     }
 
     private void BtnHome_Click(object sender, RoutedEventArgs e) => NavigateActiveTab("homepage");
@@ -3948,6 +4146,10 @@ public partial class MainWindow : Window
         var currentPageUrl = core.Source;
         if (IsHttpOrHttpsUrl(currentPageUrl))
         {
+            var savePdfItem = env.CreateContextMenuItem("📄 Sayfayı PDF Olarak Kaydet", null, CoreWebView2ContextMenuItemKind.Command);
+            savePdfItem.CustomItemSelected += (_, _) => Dispatcher.BeginInvoke(() => _ = SaveCorePageAsPdfAsync(core, _activeTab?.Title));
+            menuItems.Add(savePdfItem);
+
             var isCompat = IsUrlCompatible(currentPageUrl);
             var shieldLabel = isCompat
                 ? "🛡️ Bu Site İçin Kalkanı Tekrar Aç"
@@ -3989,6 +4191,47 @@ public partial class MainWindow : Window
         if (_activeTab?.WebView?.CoreWebView2 is not null && !_activeTab.IsHome)
         {
             _activeTab.WebView.CoreWebView2.ShowPrintUI();
+        }
+    }
+
+    private async Task SaveCorePageAsPdfAsync(CoreWebView2 core, string? title)
+    {
+        try
+        {
+            var rawName = string.IsNullOrWhiteSpace(title) ? "sayfa" : title.Trim();
+            foreach (var ch in Path.GetInvalidFileNameChars())
+            {
+                rawName = rawName.Replace(ch, '_');
+            }
+            if (rawName.Length > 80) rawName = rawName[..80].Trim();
+            if (string.IsNullOrWhiteSpace(rawName)) rawName = "sayfa";
+
+            var dlg = new SaveFileDialog
+            {
+                Title = "Sayfayı PDF Olarak Kaydet",
+                Filter = "PDF Dosyası (*.pdf)|*.pdf",
+                InitialDirectory = SessionStorageService.GetDownloadsFolder(),
+                FileName = $"{rawName}.pdf"
+            };
+            if (dlg.ShowDialog() != true) return;
+
+            var settings = core.Environment.CreatePrintSettings();
+            settings.ShouldPrintBackgrounds = true;
+            var ok = await core.PrintToPdfAsync(dlg.FileName, settings);
+            if (ok)
+            {
+                _lastDownloadPath = dlg.FileName;
+                DownloadFileNameText.Text = Path.GetFileName(dlg.FileName);
+                DownloadProgressBar.Value = 100;
+                DownloadPercentText.Text = "Tamam";
+                BtnOpenDownloadFolder.Visibility = Visibility.Visible;
+                DownloadPill.Visibility = Visibility.Visible;
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorLogService.LogError("PdfExport", "Sayfa PDF olarak kaydedilemedi", ex);
+            MessageBox.Show($"PDF kaydedilemedi:\n{ex.Message}", "PDF Kaydet", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -4477,7 +4720,90 @@ public partial class MainWindow : Window
         if (open)
         {
             MemoryUsageText.Text = $"{GetTotalBrowserMemoryMb()} MB ({_tabs.Count} sekme)";
+            RefreshVersionAndLogSummary();
         }
+    }
+
+    private void RefreshVersionAndLogSummary()
+    {
+        try
+        {
+            var appVer = ErrorLogService.GetAppVersionString();
+            AppVersionBadgeText.Text = appVer;
+
+            string runtimeVer;
+            try
+            {
+                runtimeVer = CoreWebView2Environment.GetAvailableBrowserVersionString();
+            }
+            catch
+            {
+                runtimeVer = "Bilinmiyor";
+            }
+            WebView2RuntimeText.Text = $"WebView2: {runtimeVer}";
+
+            var errCount = ErrorLogService.GetTodayErrorCount();
+            ErrorLogSummaryText.Text = errCount == 0
+                ? "Bugünkü hata/uyarı kaydı: 0"
+                : $"Bugünkü hata/uyarı kaydı: {errCount}";
+        }
+        catch { }
+    }
+
+    private void BtnOpenErrorLogModal_Click(object sender, RoutedEventArgs e)
+    {
+        ErrorLogModalVersionText.Text = $"({ErrorLogService.GetAppVersionString()})";
+        ErrorLogPathText.Text = $"Klasör: {ErrorLogService.GetLogDirectory()}";
+        ErrorLogContentBox.Text = ErrorLogService.ReadRecentLogs(400);
+        ErrorLogContentBox.ScrollToEnd();
+        SetModalsWebVisibility(false);
+        ErrorLogModalOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void BtnCloseErrorLogModal_Click(object sender, RoutedEventArgs e)
+    {
+        ErrorLogModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(true);
+    }
+
+    private void BtnRefreshErrorLogs_Click(object sender, RoutedEventArgs e)
+    {
+        ErrorLogContentBox.Text = ErrorLogService.ReadRecentLogs(400);
+        ErrorLogContentBox.ScrollToEnd();
+        RefreshVersionAndLogSummary();
+    }
+
+    private void BtnCopyErrorLogs_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(ErrorLogContentBox.Text))
+            {
+                Clipboard.SetText(ErrorLogContentBox.Text);
+            }
+        }
+        catch { }
+    }
+
+    private void BtnOpenLogsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dir = ErrorLogService.GetLogDirectory();
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ErrorLogService.LogError("Logs", "Log klasörü açılamadı", ex);
+        }
+    }
+
+    private void BtnClearErrorLogs_Click(object sender, RoutedEventArgs e)
+    {
+        var deleted = ErrorLogService.ClearLogs();
+        ErrorLogContentBox.Text = "Henüz kaydedilmiş bir hata veya olay logu bulunmuyor.";
+        RefreshVersionAndLogSummary();
+        MessageBox.Show($"🧹 {deleted} log dosyası temizlendi.", "Hata Logları", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void BtnToggleTheme_Click(object sender, RoutedEventArgs e) => ApplyTheme(!_sessionData.IsDarkTheme);
@@ -4635,7 +4961,7 @@ public partial class MainWindow : Window
 
         if (tabToReload?.WebView?.CoreWebView2 is not null && !tabToReload.IsHome)
         {
-            tabToReload.WebView.CoreWebView2.Reload();
+            await HardReloadCoreAsync(tabToReload.WebView.CoreWebView2);
         }
     }
 
@@ -4659,7 +4985,7 @@ public partial class MainWindow : Window
             Uri.TryCreate(_activeTab.Url, UriKind.Absolute, out var uri) &&
             WebViewPrivacyService.IsHostOrSubdomain(uri.Host, domain))
         {
-            _activeTab.WebView.CoreWebView2.Reload();
+            await HardReloadCoreAsync(_activeTab.WebView.CoreWebView2);
         }
     }
 
@@ -4685,6 +5011,26 @@ public partial class MainWindow : Window
         {
             await Task.WhenAll(tasks);
         }
+        ApplyProfileTrackingPrevention(_activeTab?.WebView?.CoreWebView2, _activeTab?.Url);
+    }
+
+    private void ApplyProfileTrackingPrevention(CoreWebView2? core, string? activeUrl)
+    {
+        try
+        {
+            var targetCore = core ?? _tabs.FirstOrDefault(t => !t.IsIncognito && t.WebView?.CoreWebView2 is not null)?.WebView?.CoreWebView2;
+            if (targetCore is null) return;
+
+            var isCompat = !string.IsNullOrWhiteSpace(activeUrl) && IsUrlCompatible(activeUrl);
+            var enabled = ChkFingerprint.IsChecked == true && !isCompat;
+
+            // Basic seviyesi kötü amaçlı parmak izi/kripto madencilerini engellerken
+            // siteler arası SSO giriş çerezlerini (passport.jlc.com <-> jlcpcb.com vb.) bozmaz.
+            targetCore.Profile.PreferredTrackingPreventionLevel = enabled
+                ? CoreWebView2TrackingPreventionLevel.Basic
+                : CoreWebView2TrackingPreventionLevel.None;
+        }
+        catch { }
     }
 
     private void BtnOpenExternal_Click(object sender, RoutedEventArgs e)
@@ -5052,6 +5398,11 @@ public partial class MainWindow : Window
             e.Handled = true;
             if (_activeTab is not null) CloseTab(_activeTab);
         }
+        else if ((ctrl && shift && !alt && e.Key == Key.R) || (ctrl && !shift && !alt && e.Key == Key.F5))
+        {
+            e.Handled = true;
+            await HardReloadActiveTabAsync();
+        }
         else if ((ctrl && !shift && !alt && e.Key == Key.R) || e.Key == Key.F5)
         {
             e.Handled = true;
@@ -5251,6 +5602,7 @@ public partial class MainWindow : Window
         EditReminderModalOverlay.Visibility = Visibility.Collapsed;
         NoteReminderModalOverlay.Visibility = Visibility.Collapsed;
         CompatibleDomainsModalOverlay.Visibility = Visibility.Collapsed;
+        ErrorLogModalOverlay.Visibility = Visibility.Collapsed;
         _editingNoteItem = null;
         _reminderNoteItem = null;
         _editingPasswordItem = null;

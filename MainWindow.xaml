@@ -1495,8 +1495,8 @@
 
                         <TextBlock Text="🛡️ Gizlilik Kalkanı" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,8"/>
                         <CheckBox x:Name="ChkAdBlock" Content="Reklam ve Tracker Engelleyici" IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
-                        <CheckBox x:Name="ChkFingerprint" Content="Yerleşik İzleme &amp; Parmak İzi Koruması (Edge)" ToolTip="Microsoft Edge'in yerel Dengeli İzleme Korumasını kullanır; siteleri bozan sahte JS müdahalesi yapmaz." IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
-                        <CheckBox x:Name="ChkBlockCookies" Content="Üçüncü Taraf / Tüm Çerezleri Engelle" IsChecked="False" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
+                        <CheckBox x:Name="ChkFingerprint" Content="Yerleşik İzleme &amp; Parmak İzi Koruması (Edge)" ToolTip="Microsoft Edge'in yerel Temel (Basic) İzleme Korumasını kullanır; siteler arası SSO girişlerini bozmaz." IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
+                        <CheckBox x:Name="ChkBlockCookies" Content="Her Sayfada Site Çerezlerini Sil (Oturumları Kapatır)" ToolTip="Dikkat: Açıkken her sayfa yüklenişinde site oturum çerezleri silinir. Giriş yapılan sitelerde kapalı tutulmalıdır." IsChecked="False" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
                         <CheckBox x:Name="ChkRememberTabs" Content="Kapanışta Sekmeleri Hatırla" IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
                         <CheckBox x:Name="ChkAutoSleepTabs" Content="Kullanılmayan Sekmeleri Uyut (RAM Tasarrufu)" IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
                         <CheckBox x:Name="ChkMinimizeToTray" Content="Kapatınca Sistem Tepsisinde Çalış (Arka Plan)" IsChecked="False" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
@@ -1678,6 +1678,26 @@
                                 </Button>
 
                                 <TextBlock x:Name="MemoryCleanResultText" Text="" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- SÜRÜM BİLGİSİ & HATA LOGLARI -->
+                        <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,12,0,0">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,6">
+                                    <Border DockPanel.Dock="Right" Background="#220284C7" BorderBrush="#0284C7" BorderThickness="1" CornerRadius="8" Padding="8,2" Margin="8,0,0,0">
+                                        <TextBlock x:Name="AppVersionBadgeText" Text="v1.0.9" FontSize="11" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <TextBlock Text="ℹ️ Sürüm &amp; Hata Logları" FontWeight="Bold" FontSize="12.5" VerticalAlignment="Center"/>
+                                </DockPanel>
+
+                                <TextBlock x:Name="WebView2RuntimeText" Text="WebView2: --" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2"/>
+                                <TextBlock x:Name="ErrorLogSummaryText" Text="Bugünkü hata/uyarı kaydı: 0" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+
+                                <UniformGrid Columns="2">
+                                    <Button Style="{StaticResource PillActionButton}" Margin="0,0,3,0" Padding="6,6" FontSize="11.5" Content="📋 Logları Gör" ToolTip="Son hata ve olay loglarını uygulama içinde görüntüle" Click="BtnOpenErrorLogModal_Click"/>
+                                    <Button Style="{StaticResource PillActionButton}" Margin="3,0,0,0" Padding="6,6" FontSize="11.5" Content="📂 Log Klasörü" ToolTip="Log dosyalarının tutulduğu klasörü Explorer'da aç" Click="BtnOpenLogsFolder_Click"/>
+                                </UniformGrid>
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -2108,6 +2128,44 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- HATA LOGLARI GÖRÜNTÜLEYİCİ MODALI -->
+        <Grid x:Name="ErrorLogModalOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
+            <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="680" Height="480" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconToolButton}" Content="✕" Click="BtnCloseErrorLogModal_Click"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="🪵 Hata ve Olay Logları" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="ErrorLogModalVersionText" Text="" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="8,2,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <TextBlock x:Name="ErrorLogPathText" DockPanel.Dock="Top" Text="" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,0,0,8"/>
+
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Style="{StaticResource PillActionButton}" Content="🔄 Yenile" Margin="0,0,6,0" Click="BtnRefreshErrorLogs_Click"/>
+                            <Button Style="{StaticResource PillActionButton}" Content="📋 Kopyala" Margin="0,0,6,0" Click="BtnCopyErrorLogs_Click"/>
+                            <Button Style="{StaticResource PillActionButton}" Content="📂 Klasörü Aç" Click="BtnOpenLogsFolder_Click"/>
+                        </StackPanel>
+                        <Button HorizontalAlignment="Left" Content="🧹 Logları Temizle" Padding="10,5" Background="#B91C1C" Foreground="White" BorderThickness="0" FontSize="12" Cursor="Hand" Click="BtnClearErrorLogs_Click"/>
+                    </DockPanel>
+
+                    <TextBox x:Name="ErrorLogContentBox"
+                             IsReadOnly="True"
+                             TextWrapping="Wrap"
+                             FontFamily="Consolas"
+                             FontSize="11.5"
+                             VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Auto"
+                             Padding="10"
+                             Background="{DynamicResource AppBgBrush}"
+                             Foreground="{DynamicResource TextPrimaryBrush}"
+                             BorderBrush="{DynamicResource BorderBrushSubtle}"/>
                 </DockPanel>
             </Border>
         </Grid>
