@@ -184,6 +184,7 @@ public partial class MainWindow : Window
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         SessionStorageService.CleanupIncognitoFolder();
+        UBlockFilterEngine.InitializeAndRefreshInBackground();
         _sessionData = SessionStorageService.Load();
         foreach (var g in _sessionData.Groups) _groups.Add(g);
 
@@ -245,7 +246,23 @@ public partial class MainWindow : Window
             {
                 _sessionData.Groups.Add(new TabGroup { Id = "general", Name = "Genel", ColorHex = "#00B37E" });
             }
-            foreach (var g in _sessionData.Groups) _groups.Add(g);
+            foreach (var g in _sessionData.Groups)
+            {
+                g.Tabs.Clear();
+                _groups.Add(g);
+            }
+
+            // Açık olan normal sekmeleri güncellenen grup koleksiyonlarına yeniden bağla
+            var fallbackGroup = _groups.FirstOrDefault(g => g.Id == "general") ?? _groups.First();
+            foreach (var tab in _tabs.Where(t => !t.IsIncognito))
+            {
+                var targetGroup = _groups.FirstOrDefault(g => g.Id == tab.GroupId) ?? fallbackGroup;
+                tab.GroupId = targetGroup.Id;
+                tab.GroupColorHex = targetGroup.ColorHex;
+                if (!targetGroup.Tabs.Contains(tab)) targetGroup.Tabs.Add(tab);
+            }
+            SortTabsByGroup();
+            RefreshTabBarVisibility();
 
             _bookmarks.Clear();
             foreach (var b in _sessionData.Bookmarks) _bookmarks.Add(b);
@@ -2521,6 +2538,7 @@ public partial class MainWindow : Window
                 {
                     ClearAllGroupDragStates();
                     _groupDragCandidate = null;
+                    _groupDragStarted = false;
                 }
             }
         }
@@ -2600,6 +2618,13 @@ public partial class MainWindow : Window
         var moveItem = menu.Items.OfType<MenuItem>().FirstOrDefault(m => m.Name == "MoveToGroupMenuItem");
         if (moveItem is null || tab is null) return;
 
+        if (tab.IsIncognito)
+        {
+            moveItem.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        moveItem.Visibility = Visibility.Visible;
         moveItem.Items.Clear();
         foreach (var group in _groups)
         {
@@ -5293,7 +5318,7 @@ public partial class MainWindow : Window
         }
 
         GroupModalOverlay.Visibility = Visibility.Collapsed;
-        WebAreaGrid.Visibility = Visibility.Visible;
+        SetModalsWebVisibility(true);
     }
 
     private void GroupNameTextBox_KeyDown(object sender, KeyEventArgs e)
@@ -5319,7 +5344,7 @@ public partial class MainWindow : Window
         GroupNameTextBox.Clear();
         _selectedGroupColorHex = "#00B37E";
         SelectedGroupColorPreview.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_selectedGroupColorHex));
-        WebAreaGrid.Visibility = Visibility.Hidden;
+        SetModalsWebVisibility(false);
         GroupModalOverlay.Visibility = Visibility.Visible;
         GroupNameTextBox.Focus();
     }
@@ -5337,7 +5362,7 @@ public partial class MainWindow : Window
         _selectedGroupColorHex = group.ColorHex;
         SelectedGroupColorPreview.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_selectedGroupColorHex));
 
-        WebAreaGrid.Visibility = Visibility.Hidden;
+        SetModalsWebVisibility(false);
         GroupModalOverlay.Visibility = Visibility.Visible;
         GroupNameTextBox.Focus();
     }
@@ -5346,7 +5371,7 @@ public partial class MainWindow : Window
     {
         _editingGroup = null;
         GroupModalOverlay.Visibility = Visibility.Collapsed;
-        WebAreaGrid.Visibility = Visibility.Visible;
+        SetModalsWebVisibility(true);
     }
 
     private void BtnSaveGroup_Click(object sender, RoutedEventArgs e)
@@ -5370,11 +5395,28 @@ public partial class MainWindow : Window
         }
         else
         {
-            CreateNewGroupAtRightEnd(name, color, ChkMoveActiveTabToNewGroup.IsChecked == true);
+            var existing = _groups.FirstOrDefault(g => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (existing is not null)
+            {
+                existing.IsCollapsed = false;
+                if (ChkMoveActiveTabToNewGroup.IsChecked == true && _activeTab is not null && !_activeTab.IsIncognito)
+                {
+                    MoveTabToGroup(_activeTab, existing);
+                }
+                else
+                {
+                    RefreshTabBarVisibility();
+                    SaveCurrentSessionState();
+                }
+            }
+            else
+            {
+                CreateNewGroupAtRightEnd(name, color, ChkMoveActiveTabToNewGroup.IsChecked == true);
+            }
         }
 
         GroupModalOverlay.Visibility = Visibility.Collapsed;
-        WebAreaGrid.Visibility = Visibility.Visible;
+        SetModalsWebVisibility(true);
     }
 
     private async void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)

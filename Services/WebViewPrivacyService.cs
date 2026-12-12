@@ -663,43 +663,5 @@ public static class WebViewPrivacyService
                host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool ShouldBlockUrl(string url)
-    {
-        if (string.IsNullOrWhiteSpace(url)) return false;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
-        var host = uri.Host;
-        var hostAndPath = host + uri.AbsolutePath;
-
-        foreach (var allowedHost in AllowlistHosts)
-        {
-            if (IsHostOrSubdomain(host, allowedHost))
-                return false;
-        }
-        foreach (var allowedPath in AllowlistPaths)
-        {
-            if (hostAndPath.StartsWith(allowedPath, StringComparison.OrdinalIgnoreCase))
-                return false;
-        }
-
-        foreach (var blocked in BlockedDomains)
-        {
-            if (blocked.Contains('/'))
-            {
-                if (hostAndPath.StartsWith(blocked, StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-            else if (blocked.EndsWith('.'))
-            {
-                if (host.StartsWith(blocked, StringComparison.OrdinalIgnoreCase) ||
-                    host.Contains("." + blocked, StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-            else if (IsHostOrSubdomain(host, blocked))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    private static bool ShouldBlockUrl(string url) => UBlockFilterEngine.ShouldBlockUrl(url);
 }
