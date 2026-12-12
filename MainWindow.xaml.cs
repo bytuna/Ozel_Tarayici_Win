@@ -6,8 +6,10 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -20,7 +22,7 @@ using WinForms = System.Windows.Forms;
 
 namespace OzelTarayici;
 
-public partial class MainWindow : Window
+public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 {
     private readonly ObservableCollection<BrowserTabItem> _tabs = new();
     private readonly ObservableCollection<BrowserTabItem> _incognitoTabs = new();
@@ -140,6 +142,7 @@ public partial class MainWindow : Window
         _clockTimer.Start();
 
         RemDatePicker.SelectedDate = DateTime.Today;
+        NewNoteRemDatePicker.SelectedDate = DateTime.Today;
         InitializeTrayIcon();
     }
 
@@ -589,6 +592,7 @@ public partial class MainWindow : Window
             WeatherIconText.Text = weather.Icon;
             WeatherTempText.Text = weather.TemperatureText;
             WeatherDescText.Text = weather.Description;
+            ApplyWeatherCardStyle(weather.Description, weather.Icon);
         }
         else
         {
@@ -606,6 +610,44 @@ public partial class MainWindow : Window
             PrayerYatsiText.Text = _todayPrayerTimes.Yatsi;
             UpdatePrayerCountdown(DateTime.Now);
         }
+    }
+
+    private void ApplyWeatherCardStyle(string description, string icon)
+    {
+        if (WeatherCardBorder is null) return;
+        var d = (description ?? string.Empty).ToLowerInvariant();
+        var ic = icon ?? string.Empty;
+
+        string c1, c2, borderHex, fgHex, descFgHex;
+        if (ic.Contains("⛈") || d.Contains("fırtına") || d.Contains("gök"))
+        {
+            c1 = "#5B21B6"; c2 = "#1E1B4B"; borderHex = "#8B5CF6"; fgHex = "#FFFFFF"; descFgHex = "#DDD6FE";
+        }
+        else if (ic.Contains("❄") || d.Contains("kar"))
+        {
+            c1 = "#E0F2FE"; c2 = "#7DD3FC"; borderHex = "#38BDF8"; fgHex = "#0F172A"; descFgHex = "#1E293B";
+        }
+        else if (ic.Contains("🌧") || ic.Contains("🌦") || d.Contains("yağmur") || d.Contains("sağanak") || d.Contains("çisenti"))
+        {
+            c1 = "#0284C7"; c2 = "#1E3A8A"; borderHex = "#38BDF8"; fgHex = "#FFFFFF"; descFgHex = "#BAE6FD";
+        }
+        else if (ic.Contains("☀") || d.Contains("açık") || d.Contains("güneş"))
+        {
+            c1 = "#F59E0B"; c2 = "#EA580C"; borderHex = "#FBBF24"; fgHex = "#FFFFFF"; descFgHex = "#FEF3C7";
+        }
+        else
+        {
+            c1 = "#475569"; c2 = "#1E293B"; borderHex = "#64748B"; fgHex = "#FFFFFF"; descFgHex = "#CBD5E1";
+        }
+
+        WeatherCardBorder.Background = new LinearGradientBrush(
+            (Color)ColorConverter.ConvertFromString(c1),
+            (Color)ColorConverter.ConvertFromString(c2),
+            new Point(0, 0),
+            new Point(1, 1));
+        WeatherCardBorder.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(borderHex));
+        WeatherTempText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(fgHex));
+        WeatherDescText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(descFgHex));
     }
 
     private async Task<BrowserTabItem> CreateTabAsync(
@@ -1566,11 +1608,19 @@ public partial class MainWindow : Window
     private void ApplyTheme(bool isDark)
     {
         _sessionData.IsDarkTheme = isDark;
+        try
+        {
+            Wpf.Ui.Appearance.ApplicationThemeManager.Apply(
+                isDark ? Wpf.Ui.Appearance.ApplicationTheme.Dark : Wpf.Ui.Appearance.ApplicationTheme.Light,
+                Wpf.Ui.Controls.WindowBackdropType.Mica,
+                updateAccent: true);
+        }
+        catch { }
         if (isDark)
         {
-            Resources["AppBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#121214"));
-            Resources["BarBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#18181B"));
-            Resources["SurfaceBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#242429"));
+            Resources["AppBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CC121214"));
+            Resources["BarBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E018181B"));
+            Resources["SurfaceBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E6242429"));
             Resources["HoverBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#34343D"));
             Resources["BorderBrushSubtle"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2E2E36"));
             Resources["TextPrimaryBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F4F4F5"));
@@ -1582,9 +1632,9 @@ public partial class MainWindow : Window
         }
         else
         {
-            Resources["AppBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F4F4F7"));
-            Resources["BarBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFFFFF"));
-            Resources["SurfaceBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E2E8F0"));
+            Resources["AppBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CCF4F4F7"));
+            Resources["BarBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E6FFFFFF"));
+            Resources["SurfaceBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E6E2E8F0"));
             Resources["HoverBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1"));
             Resources["BorderBrushSubtle"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1"));
             Resources["TextPrimaryBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0F172A"));
@@ -2355,14 +2405,75 @@ public partial class MainWindow : Window
 
     private void BtnAddNote_Click(object sender, RoutedEventArgs e) => AddStickyNote();
 
+    private void ChkNewNoteAlarm_Changed(object sender, RoutedEventArgs e)
+    {
+        if (NewNoteAlarmPanel is null) return;
+        var enabled = ChkNewNoteAlarm.IsChecked == true;
+        NewNoteAlarmPanel.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        if (enabled)
+        {
+            if (NewNoteRemDatePicker.SelectedDate is null) NewNoteRemDatePicker.SelectedDate = DateTime.Today;
+            if (string.IsNullOrWhiteSpace(NewNoteRemTimeBox.Text))
+            {
+                NewNoteRemTimeBox.Text = DateTime.Now.AddMinutes(30).ToString("HH:mm");
+            }
+        }
+    }
+
+    private void NewNoteRemTimeBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isFormattingTime) return;
+        var digits = new string(NewNoteRemTimeBox.Text.Where(char.IsDigit).Take(4).ToArray());
+        var formatted = digits.Length switch
+        {
+            >= 3 => $"{digits[..2]}:{digits[2..]}",
+            _ => digits
+        };
+        if (NewNoteRemTimeBox.Text != formatted)
+        {
+            _isFormattingTime = true;
+            NewNoteRemTimeBox.Text = formatted;
+            NewNoteRemTimeBox.CaretIndex = formatted.Length;
+            _isFormattingTime = false;
+        }
+    }
+
     private void AddStickyNote()
     {
         var text = NoteInputBox.Text.Trim();
         if (string.IsNullOrEmpty(text)) return;
+
+        DateTime? reminderDue = null;
+        if (ChkNewNoteAlarm.IsChecked == true)
+        {
+            var date = NewNoteRemDatePicker.SelectedDate ?? DateTime.Today;
+            var timeInput = NewNoteRemTimeBox.Text.Trim();
+            if (string.IsNullOrEmpty(timeInput))
+            {
+                reminderDue = date.Date == DateTime.Today ? DateTime.Now.AddMinutes(30) : date.Date.AddHours(9);
+            }
+            else if (TimeSpan.TryParseExact(timeInput, ["h\\:mm", "hh\\:mm"], CultureInfo.InvariantCulture, out var parsedTime))
+            {
+                reminderDue = date.Date.Add(parsedTime);
+            }
+            else
+            {
+                MessageBox.Show("Geçerli bir alarm saati girin (örn: 14:30).", "Yapışkan Not Alarmı", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+        }
+
         string[] palette = ["#FEF08A", "#BBF7D0", "#BAE6FD", "#FBCFE8", "#DDD6FE"];
         var color = palette[_notes.Count % palette.Length];
-        _notes.Insert(0, new StickyNoteItem { Text = text, ColorHex = color });
+        _notes.Insert(0, new StickyNoteItem
+        {
+            Text = text,
+            ColorHex = color,
+            ReminderDueTime = reminderDue
+        });
         NoteInputBox.Clear();
+        ChkNewNoteAlarm.IsChecked = false;
+        NewNoteRemTimeBox.Clear();
         SaveCurrentSessionState();
     }
 
@@ -2372,6 +2483,84 @@ public partial class MainWindow : Window
         {
             note.ColorHex = colorHex;
             SaveCurrentSessionState();
+        }
+    }
+
+    private static readonly Regex NoteUrlRegex = new(
+        @"(https?://[^\s<>""]+|www\.[^\s<>""]+)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private void StickyNoteTextBlock_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is TextBlock tb && tb.DataContext is StickyNoteItem note)
+        {
+            PopulateStickyNoteInlines(tb, note);
+        }
+    }
+
+    private void StickyNoteTextBlock_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.OldValue is StickyNoteItem oldNote && sender is TextBlock tbOld)
+        {
+            if (tbOld.Tag is PropertyChangedEventHandler oldHandler)
+            {
+                oldNote.PropertyChanged -= oldHandler;
+            }
+        }
+        if (sender is TextBlock tb && e.NewValue is StickyNoteItem newNote)
+        {
+            PropertyChangedEventHandler handler = (_, args) =>
+            {
+                if (args.PropertyName == nameof(StickyNoteItem.Text))
+                {
+                    Dispatcher.BeginInvoke(() => PopulateStickyNoteInlines(tb, newNote));
+                }
+            };
+            tb.Tag = handler;
+            newNote.PropertyChanged += handler;
+            PopulateStickyNoteInlines(tb, newNote);
+        }
+    }
+
+    private void PopulateStickyNoteInlines(TextBlock tb, StickyNoteItem note)
+    {
+        tb.Inlines.Clear();
+        var text = note.Text ?? string.Empty;
+        if (string.IsNullOrEmpty(text)) return;
+
+        int lastIndex = 0;
+        foreach (Match match in NoteUrlRegex.Matches(text))
+        {
+            if (match.Index > lastIndex)
+            {
+                tb.Inlines.Add(new Run(text[lastIndex..match.Index]));
+            }
+
+            var rawUrl = match.Value.TrimEnd('.', ',', ';', ')', ']');
+            var targetUrl = rawUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                ? rawUrl
+                : "https://" + rawUrl;
+
+            var link = new Hyperlink(new Run(rawUrl))
+            {
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1D4ED8")),
+                Cursor = Cursors.Hand,
+                TextDecorations = TextDecorations.Underline,
+                ToolTip = $"Yeni sekmede aç: {targetUrl}"
+            };
+            link.Click += async (_, _) =>
+            {
+                await CreateTabAsync(targetUrl, _activeTab?.GroupId ?? "general", _activeTab?.IsIncognito ?? false, switchTo: true);
+            };
+            tb.Inlines.Add(link);
+
+            var consumed = match.Index + rawUrl.Length;
+            lastIndex = consumed;
+        }
+
+        if (lastIndex < text.Length)
+        {
+            tb.Inlines.Add(new Run(text[lastIndex..]));
         }
     }
 
@@ -2398,7 +2587,8 @@ public partial class MainWindow : Window
     private void StickyNote_MouseMove(object sender, MouseEventArgs e)
     {
         if (e.LeftButton != MouseButtonState.Pressed) return;
-        if (e.OriginalSource is Button) return;
+        if (e.OriginalSource is Button || e.OriginalSource is Hyperlink) return;
+        if (e.OriginalSource is Run run && run.Parent is Hyperlink) return;
 
         var diff = _noteDragStartPoint - e.GetPosition(null);
         if (Math.Abs(diff.X) > SystemParameters.MinimumHorizontalDragDistance ||
@@ -3767,6 +3957,20 @@ public partial class MainWindow : Window
     }
 
     private void UrlTextBox_GotFocus(object sender, RoutedEventArgs e) => UrlTextBox.SelectAll();
+
+    private void UrlTextBox_PreviewMouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        UrlTextBox.Focus();
+        UrlTextBox.SelectAll();
+    }
+
+    private void BtnTogglePrivacyShield_Click(object sender, RoutedEventArgs e)
+    {
+        var open = PrivacyShieldBody.Visibility != Visibility.Visible;
+        PrivacyShieldBody.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        PrivacyShieldChevron.Text = open ? "▼" : "▶";
+    }
 
     private async void BtnSplitScreen_Click(object sender, RoutedEventArgs e)
     {

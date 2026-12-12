@@ -1,6 +1,7 @@
-﻿<Window x:Class="OzelTarayici.MainWindow"
+﻿<ui:FluentWindow x:Class="OzelTarayici.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="Özel Tarayıcı"
         Width="1440"
@@ -8,11 +9,13 @@
         MinWidth="920"
         MinHeight="600"
         WindowStartupLocation="CenterScreen"
+        ExtendsContentIntoTitleBar="True"
+        WindowBackdropType="Mica"
+        WindowCornerPreference="Round"
         Icon="icon.ico"
-        Background="{DynamicResource AppBgBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}">
 
-    <Window.Resources>
+    <ui:FluentWindow.Resources>
         <SolidColorBrush x:Key="AppBgBrush" Color="#121214"/>
         <SolidColorBrush x:Key="BarBgBrush" Color="#18181B"/>
         <SolidColorBrush x:Key="SurfaceBgBrush" Color="#242429"/>
@@ -249,18 +252,22 @@
                 </Setter.Value>
             </Setter>
         </Style>
-    </Window.Resources>
+    </ui:FluentWindow.Resources>
 
     <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition Height="32"/>
             <RowDefinition Height="42"/>
             <RowDefinition Height="46"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
+        <!-- 0. KATMAN: FLUENT BAŞLIK ÇUBUĞU (WPF-UI) -->
+        <ui:TitleBar Grid.Row="0" Title="Özel Tarayıcı" Height="32" Padding="10,0,0,0" ShowMaximize="True" ShowMinimize="True" ShowClose="True"/>
+
         <!-- 1. KATMAN: NATIVE SEKME VE GRUP ÇUBUĞU -->
-        <Border Grid.Row="0" Background="{DynamicResource AppBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,0,0,1">
+        <Border Grid.Row="1" Background="{DynamicResource AppBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,0,0,1">
             <DockPanel LastChildFill="True" Margin="6,4,6,0">
                 <Button DockPanel.Dock="Right" x:Name="BtnCreateGroup" Style="{StaticResource PillActionButton}" Content="➕ Grup" ToolTip="Yeni Çalışma Grubu Oluştur" Margin="4,0,2,4" Click="BtnCreateGroup_Click"/>
 
@@ -582,7 +589,7 @@
         </Border>
 
         <!-- 2. KATMAN: NAVİGASYON ÇUBUĞU -->
-        <Border Grid.Row="1" Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,0,0,1" Padding="8,5">
+        <Border Grid.Row="2" Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,0,0,1" Padding="8,5">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -678,6 +685,7 @@
                                      FontSize="13"
                                      TextChanged="UrlTextBox_TextChanged"
                                      PreviewKeyDown="UrlTextBox_PreviewKeyDown"
+                                     PreviewMouseDoubleClick="UrlTextBox_PreviewMouseDoubleClick"
                                      GotFocus="UrlTextBox_GotFocus"
                                      LostFocus="UrlTextBox_LostFocus"/>
                         </DockPanel>
@@ -838,7 +846,7 @@
         </Border>
 
         <!-- SAYFA İÇİ ARAMA ÇUBUĞU (Ctrl+F) VE ŞİFRE KAYDETME ÇUBUĞU -->
-        <StackPanel Grid.Row="2">
+        <StackPanel Grid.Row="3">
             <Border x:Name="PasswordSaveBar" Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="0,0,0,1" Padding="12,7" Visibility="Collapsed">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
@@ -863,7 +871,7 @@
         </StackPanel>
 
         <!-- 3. KATMAN: SOL YAN BAR + ANA İÇERİK + GEMİNİ + AYAR + GEÇMİŞ/İNDİRMELER -->
-        <Grid Grid.Row="3">
+        <Grid Grid.Row="4">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
@@ -985,7 +993,7 @@
                                             <TextBlock Text=" ✏️" FontSize="13.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         </StackPanel>
                                     </Button>
-                                    <Border Background="{DynamicResource SurfaceBgBrush}" CornerRadius="12" Padding="18,14" HorizontalAlignment="Left">
+                                    <Border x:Name="WeatherCardBorder" Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="12" Padding="18,14" HorizontalAlignment="Left">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock x:Name="WeatherIconText" Text="⛅" FontSize="48" VerticalAlignment="Center" Margin="0,0,16,0"/>
                                             <StackPanel VerticalAlignment="Center">
@@ -1169,8 +1177,13 @@
                         <Border Style="{StaticResource DashboardCard}">
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,16">
-                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                        <TextBox x:Name="NoteInputBox" Width="400" Padding="10,8" FontSize="13.5" Margin="0,0,10,0" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Tag="Yeni bir not yazın ve Enter'a basın..." KeyDown="NoteInputBox_KeyDown"/>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBox x:Name="NoteInputBox" Width="320" Padding="10,8" FontSize="13.5" Margin="0,0,8,0" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Tag="Yeni bir not yazın ve Enter'a basın..." KeyDown="NoteInputBox_KeyDown"/>
+                                        <CheckBox x:Name="ChkNewNoteAlarm" Content="⏰ Alarm" VerticalAlignment="Center" Margin="0,0,8,0" Checked="ChkNewNoteAlarm_Changed" Unchecked="ChkNewNoteAlarm_Changed"/>
+                                        <StackPanel x:Name="NewNoteAlarmPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,8,0">
+                                            <DatePicker x:Name="NewNoteRemDatePicker" Width="125" Margin="0,0,6,0" FontSize="12.5" VerticalAlignment="Center"/>
+                                            <TextBox x:Name="NewNoteRemTimeBox" Width="68" Padding="7,8" FontSize="13" MaxLength="5" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Tag="14:30" TextChanged="NewNoteRemTimeBox_TextChanged" KeyDown="NoteInputBox_KeyDown"/>
+                                        </StackPanel>
                                         <Button Content="➕ Not Ekle" Padding="16,8" FontSize="13.5" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" FontWeight="SemiBold" Cursor="Hand" Click="BtnAddNote_Click"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -1327,7 +1340,9 @@
                                                                         </Setter>
                                                                     </Style>
                                                                 </ScrollViewer.Resources>
-                                                                <TextBlock Text="{Binding Text}" Foreground="#1F2937" TextWrapping="Wrap" FontSize="14.5" FontWeight="Medium" LineHeight="21"/>
+                                                                <TextBlock Foreground="#1F2937" TextWrapping="Wrap" FontSize="14.5" FontWeight="Medium" LineHeight="21"
+                                                                           Loaded="StickyNoteTextBlock_Loaded"
+                                                                           DataContextChanged="StickyNoteTextBlock_DataContextChanged"/>
                                                             </ScrollViewer>
                                                         </DockPanel>
 
@@ -1493,14 +1508,26 @@
                             </StackPanel>
                         </Border>
 
-                        <TextBlock Text="🛡️ Gizlilik Kalkanı" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,8"/>
-                        <CheckBox x:Name="ChkAdBlock" Content="Reklam ve Tracker Engelleyici" IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
-                        <CheckBox x:Name="ChkFingerprint" Content="Yerleşik İzleme &amp; Parmak İzi Koruması (Edge)" ToolTip="Microsoft Edge'in yerel Temel (Basic) İzleme Korumasını kullanır; siteler arası SSO girişlerini bozmaz." IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
-                        <CheckBox x:Name="ChkBlockCookies" Content="Her Sayfada Site Çerezlerini Sil (Oturumları Kapatır)" ToolTip="Dikkat: Açıkken her sayfa yüklenişinde site oturum çerezleri silinir. Giriş yapılan sitelerde kapalı tutulmalıdır." IsChecked="False" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
-                        <CheckBox x:Name="ChkRememberTabs" Content="Kapanışta Sekmeleri Hatırla" IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
-                        <CheckBox x:Name="ChkAutoSleepTabs" Content="Kullanılmayan Sekmeleri Uyut (RAM Tasarrufu)" IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
-                        <CheckBox x:Name="ChkMinimizeToTray" Content="Kapatınca Sistem Tepsisinde Çalış (Arka Plan)" IsChecked="False" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
-                        <CheckBox x:Name="ChkRunOnStartup" Content="Windows Açılışında Başlat" IsChecked="False" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4,0,10" Checked="ChkRunOnStartup_Changed" Unchecked="ChkRunOnStartup_Changed"/>
+                        <!-- AÇILIR-KAPANIR GİZLİLİK KALKANI (WPF-UI TOGGLESWITCH) -->
+                        <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,12">
+                            <StackPanel>
+                                <Button BorderThickness="0" Background="Transparent" Padding="0" HorizontalContentAlignment="Stretch" Cursor="Hand" Click="BtnTogglePrivacyShield_Click">
+                                    <DockPanel>
+                                        <TextBlock x:Name="PrivacyShieldChevron" DockPanel.Dock="Right" Text="▶" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="🛡️ Gizlilik Kalkanı &amp; Tarayıcı Ayarları" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                </Button>
+                                <StackPanel x:Name="PrivacyShieldBody" Visibility="Collapsed" Margin="0,10,0,2">
+                                    <ui:ToggleSwitch x:Name="ChkAdBlock" Content="Reklam ve Tracker Engelleyici (uBlock)" IsChecked="True" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
+                                    <ui:ToggleSwitch x:Name="ChkFingerprint" Content="Yerleşik İzleme Koruması (Edge)" ToolTip="Microsoft Edge'in yerel Temel (Basic) İzleme Korumasını kullanır; siteler arası SSO girişlerini bozmaz." IsChecked="True" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
+                                    <ui:ToggleSwitch x:Name="ChkBlockCookies" Content="Her Sayfada Çerezleri Sil" ToolTip="Dikkat: Açıkken her sayfa yüklenişinde site oturum çerezleri silinir." IsChecked="False" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
+                                    <ui:ToggleSwitch x:Name="ChkRememberTabs" Content="Kapanışta Sekmeleri Hatırla" IsChecked="True" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
+                                    <ui:ToggleSwitch x:Name="ChkAutoSleepTabs" Content="Kullanılmayan Sekmeleri Uyut" IsChecked="True" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
+                                    <ui:ToggleSwitch x:Name="ChkMinimizeToTray" Content="Kapatınca Sistem Tepsisinde Çalış" IsChecked="False" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
+                                    <ui:ToggleSwitch x:Name="ChkRunOnStartup" Content="Windows Açılışında Başlat" IsChecked="False" Margin="0,4" Checked="ChkRunOnStartup_Changed" Unchecked="ChkRunOnStartup_Changed"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
 
                         <!-- UYUMLULUK MODUNDAKİ SİTELER (KALKAN KAPALI) -->
                         <Button Click="BtnOpenCompatibleDomains_Click" Margin="0,0,0,12" Padding="10,8"
@@ -1769,7 +1796,7 @@
         </Grid>
 
         <!-- GRUP OLUŞTURMA MODALI -->
-        <Grid x:Name="GroupModalOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
+        <Grid x:Name="GroupModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
             <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="12" Width="450" Padding="20" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,12">
@@ -1839,7 +1866,7 @@
         </Grid>
 
         <!-- ŞEHİR & İLÇE SEÇİM MODALI -->
-        <Grid x:Name="LocationModalOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
+        <Grid x:Name="LocationModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
             <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="10" Width="400" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,12">
@@ -1858,7 +1885,7 @@
         </Grid>
 
         <!-- ANA PAROLA MODALI (AES-256 ŞİFRELİ KASA AKTARIMI) -->
-        <Grid x:Name="MasterPasswordModalOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
+        <Grid x:Name="MasterPasswordModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
             <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="10" Width="380" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,10">
@@ -1873,7 +1900,7 @@
         </Grid>
 
         <!-- ŞİFRE DÜZENLEME MODALI -->
-        <Grid x:Name="EditPasswordModalOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
+        <Grid x:Name="EditPasswordModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
             <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="10" Width="380" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,12">
@@ -1895,7 +1922,7 @@
         </Grid>
 
         <!-- HIZLI KOMUT PALETİ (Ctrl+K) -->
-        <Grid x:Name="CommandPaletteOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
+        <Grid x:Name="CommandPaletteOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
             <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="560" MaxHeight="440" Padding="14" VerticalAlignment="Top" Margin="0,90,0,0">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
@@ -1914,7 +1941,7 @@
         </Grid>
 
         <!-- ÇEVİRİ SONUÇ MODALI (Windows_Translate Entegrasyonu) -->
-        <Grid x:Name="TranslateModalOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
+        <Grid x:Name="TranslateModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
             <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="520" MaxHeight="480" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,10">
@@ -1934,7 +1961,7 @@
         </Grid>
 
         <!-- QR KOD MODALI -->
-        <Grid x:Name="QrModalOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
+        <Grid x:Name="QrModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
             <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="340" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,10">
@@ -1951,7 +1978,7 @@
         </Grid>
 
         <!-- SOL BARA YENİ UYGULAMA EKLEME MODALI -->
-        <Grid x:Name="AddSidebarAppModalOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
+        <Grid x:Name="AddSidebarAppModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
             <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="360" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,12">
@@ -1970,7 +1997,7 @@
         </Grid>
 
         <!-- YAPIŞKAN NOT DÜZENLEME MODALI -->
-        <Grid x:Name="EditNoteModalOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
+        <Grid x:Name="EditNoteModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
             <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="400" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,12">
@@ -1984,7 +2011,7 @@
         </Grid>
 
         <!-- GEÇMİŞ HATIRLATICILAR MODALI -->
-        <Grid x:Name="RemindersHistoryModalOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
+        <Grid x:Name="RemindersHistoryModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
             <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="460" MaxHeight="520" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
@@ -2024,7 +2051,7 @@
         </Grid>
 
         <!-- HATIRLATICI DÜZENLEME MODALI -->
-        <Grid x:Name="EditReminderModalOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
+        <Grid x:Name="EditReminderModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
             <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="390" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,12">
@@ -2062,7 +2089,7 @@
         </Grid>
 
         <!-- YAPIŞKAN NOT HATIRLATICI MODALI -->
-        <Grid x:Name="NoteReminderModalOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
+        <Grid x:Name="NoteReminderModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
             <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="380" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,12">
@@ -2106,7 +2133,7 @@
         </Grid>
 
         <!-- UYUMLULUK MODUNDAKİ SİTELER MODALI -->
-        <Grid x:Name="CompatibleDomainsModalOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
+        <Grid x:Name="CompatibleDomainsModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
             <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="400" MaxHeight="440" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
@@ -2133,7 +2160,7 @@
         </Grid>
 
         <!-- HATA LOGLARI GÖRÜNTÜLEYİCİ MODALI -->
-        <Grid x:Name="ErrorLogModalOverlay" Grid.RowSpan="4" Background="#AA000000" Visibility="Collapsed">
+        <Grid x:Name="ErrorLogModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
             <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="680" Height="480" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
@@ -2170,4 +2197,4 @@
             </Border>
         </Grid>
     </Grid>
-</Window>
+</ui:FluentWindow>
