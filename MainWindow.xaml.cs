@@ -53,6 +53,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private CoreWebView2Environment? _defaultEnv;
     private CoreWebView2Environment? _incognitoEnv;
     private PrayerTimesInfo? _todayPrayerTimes;
+    private WeatherInfo? _latestWeatherInfo;
+    private bool _versionCheckedFromGitHub;
     private List<LocationSearchResult> _locationSearchResults = new();
     private CancellationTokenSource? _suggestCts;
     private CancellationTokenSource? _findDebounceCts;
@@ -589,6 +591,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var weather = weatherTask.Result;
         if (weather is not null)
         {
+            _latestWeatherInfo = weather;
             WeatherIconText.Text = weather.Icon;
             WeatherTempText.Text = weather.TemperatureText;
             WeatherDescText.Text = weather.Description;
@@ -648,6 +651,33 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         WeatherCardBorder.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(borderHex));
         WeatherTempText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(fgHex));
         WeatherDescText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(descFgHex));
+    }
+
+    private async void WeatherCard_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (_latestWeatherInfo is null)
+        {
+            await RefreshWeatherAndPrayerAsync();
+        }
+        if (_latestWeatherInfo is null) return;
+
+        WeatherDetailTitleText.Text = $"🌤️ {_sessionData.Location.DisplayName}";
+        WeatherDetailIconText.Text = _latestWeatherInfo.Icon;
+        WeatherDetailTempText.Text = _latestWeatherInfo.TemperatureText;
+        WeatherDetailDescText.Text = _latestWeatherInfo.Description;
+        WeatherFeelsLikeText.Text = string.IsNullOrEmpty(_latestWeatherInfo.FeelsLikeText) ? _latestWeatherInfo.TemperatureText : _latestWeatherInfo.FeelsLikeText;
+        WeatherHumidityText.Text = string.IsNullOrEmpty(_latestWeatherInfo.HumidityText) ? "--%" : _latestWeatherInfo.HumidityText;
+        WeatherWindText.Text = string.IsNullOrEmpty(_latestWeatherInfo.WindText) ? "-- km/s" : _latestWeatherInfo.WindText;
+        WeatherForecastItemsControl.ItemsSource = _latestWeatherInfo.DailyForecast ?? [];
+
+        SetModalsWebVisibility(false);
+        WeatherDetailModalOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void BtnCloseWeatherDetail_Click(object sender, RoutedEventArgs e)
+    {
+        WeatherDetailModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(true);
     }
 
     private async Task<BrowserTabItem> CreateTabAsync(
@@ -1465,6 +1495,38 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             }
         }
         UpdateSiteShieldAndExternalButtons();
+        UpdateZoomBadge();
+    }
+
+    private void UpdateZoomBadge()
+    {
+        if (BtnZoomBadge is null) return;
+        if (_activeTab is null || _activeTab.IsHome || _activeTab.WebView is null)
+        {
+            BtnZoomBadge.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var zoom = _activeTab.WebView.ZoomFactor;
+        var percent = (int)Math.Round(zoom * 100);
+        if (percent == 100 || percent <= 0)
+        {
+            BtnZoomBadge.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            BtnZoomBadge.Content = $"🔍 %{percent}";
+            BtnZoomBadge.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void BtnResetZoom_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeTab?.WebView is not null)
+        {
+            _activeTab.WebView.ZoomFactor = 1.0;
+        }
+        UpdateZoomBadge();
     }
 
     private async void CloseTab(BrowserTabItem tab)
@@ -4975,8 +5037,31 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             ErrorLogSummaryText.Text = errCount == 0
                 ? "Bugünkü hata/uyarı kaydı: 0"
                 : $"Bugünkü hata/uyarı kaydı: {errCount}";
+
+            if (!_versionCheckedFromGitHub)
+            {
+                _versionCheckedFromGitHub = true;
+                _ = CheckGitHubUpdateBadgeAsync(appVer);
+            }
         }
         catch { }
+    }
+
+    private async Task CheckGitHubUpdateBadgeAsync(string currentVer)
+    {
+        var latest = await DashboardApiService.FetchLatestGitHubVersionAsync();
+        if (string.IsNullOrWhiteSpace(latest)) return;
+
+        var cleanCurrent = currentVer.TrimStart('v', 'V');
+        if (Version.TryParse(latest, out var vLatest) && Version.TryParse(cleanCurrent, out var vCurrent))
+        {
+            await Dispatcher.InvokeAsync(() =>
+            {
+                AppVersionBadgeText.Text = vLatest > vCurrent
+                    ? $"{currentVer} → v{latest}!"
+                    : $"{currentVer} ✓";
+            });
+        }
     }
 
     private void BtnOpenErrorLogModal_Click(object sender, RoutedEventArgs e)
@@ -5690,20 +5775,37 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             e.Handled = true;
             BtnForward_Click(sender, e);
         }
+        else if (ctrl && shift && !alt && e.Key == Key.A)
+        {
+            e.Handled = true;
+            OpenTabSearchModal();
+        }
         else if (ctrl && !shift && !alt && (e.Key == Key.OemPlus || e.Key == Key.Add))
         {
             e.Handled = true;
-            if (_activeTab?.WebView is not null) _activeTab.WebView.ZoomFactor = Math.Min(3.0, _activeTab.WebView.ZoomFactor + 0.1);
+            if (_activeTab?.WebView is not null)
+            {
+                _activeTab.WebView.ZoomFactor = Math.Min(3.0, _activeTab.WebView.ZoomFactor + 0.1);
+                UpdateZoomBadge();
+            }
         }
         else if (ctrl && !shift && !alt && (e.Key == Key.OemMinus || e.Key == Key.Subtract))
         {
             e.Handled = true;
-            if (_activeTab?.WebView is not null) _activeTab.WebView.ZoomFactor = Math.Max(0.3, _activeTab.WebView.ZoomFactor - 0.1);
+            if (_activeTab?.WebView is not null)
+            {
+                _activeTab.WebView.ZoomFactor = Math.Max(0.3, _activeTab.WebView.ZoomFactor - 0.1);
+                UpdateZoomBadge();
+            }
         }
         else if (ctrl && !shift && !alt && (e.Key == Key.D0 || e.Key == Key.NumPad0))
         {
             e.Handled = true;
-            if (_activeTab?.WebView is not null) _activeTab.WebView.ZoomFactor = 1.0;
+            if (_activeTab?.WebView is not null)
+            {
+                _activeTab.WebView.ZoomFactor = 1.0;
+                UpdateZoomBadge();
+            }
         }
         else if (e.Key == Key.Escape)
         {
@@ -5849,6 +5951,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         NoteReminderModalOverlay.Visibility = Visibility.Collapsed;
         CompatibleDomainsModalOverlay.Visibility = Visibility.Collapsed;
         ErrorLogModalOverlay.Visibility = Visibility.Collapsed;
+        WeatherDetailModalOverlay.Visibility = Visibility.Collapsed;
+        TabSearchModalOverlay.Visibility = Visibility.Collapsed;
         _editingNoteItem = null;
         _reminderNoteItem = null;
         _editingPasswordItem = null;
@@ -6000,6 +6104,86 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private async void BtnGoogleSyncNow_Click(object sender, RoutedEventArgs e)
         => await SyncWithGoogleAsync(autoOnStartup: false);
 
+    private async void BtnGooglePull_Click(object sender, RoutedEventArgs e)
+        => await SyncWithGoogleAsync(autoOnStartup: false, forceDownload: true);
+
+    private async void BtnGooglePush_Click(object sender, RoutedEventArgs e)
+        => await SyncWithGoogleAsync(autoOnStartup: false, forceUpload: true);
+
+    private void OpenTabSearchModal()
+    {
+        TabSearchBox.Clear();
+        RefreshTabSearchResults();
+        SetModalsWebVisibility(false);
+        TabSearchModalOverlay.Visibility = Visibility.Visible;
+        TabSearchBox.Focus();
+    }
+
+    private void BtnCloseTabSearch_Click(object sender, RoutedEventArgs e)
+    {
+        TabSearchModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(true);
+    }
+
+    private void RefreshTabSearchResults()
+    {
+        var query = TabSearchBox?.Text?.Trim() ?? string.Empty;
+        var matches = _tabs
+            .Where(t => string.IsNullOrEmpty(query) ||
+                        t.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        t.Url.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        TabSearchResultsList.ItemsSource = matches;
+        if (matches.Count > 0) TabSearchResultsList.SelectedIndex = 0;
+    }
+
+    private void TabSearchBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshTabSearchResults();
+
+    private void TabSearchBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            BtnCloseTabSearch_Click(sender, e);
+        }
+        else if (e.Key == Key.Down && TabSearchResultsList.Items.Count > 0)
+        {
+            e.Handled = true;
+            TabSearchResultsList.SelectedIndex = (TabSearchResultsList.SelectedIndex + 1) % TabSearchResultsList.Items.Count;
+            TabSearchResultsList.ScrollIntoView(TabSearchResultsList.SelectedItem);
+        }
+        else if (e.Key == Key.Up && TabSearchResultsList.Items.Count > 0)
+        {
+            e.Handled = true;
+            var prev = TabSearchResultsList.SelectedIndex - 1;
+            TabSearchResultsList.SelectedIndex = prev < 0 ? TabSearchResultsList.Items.Count - 1 : prev;
+            TabSearchResultsList.ScrollIntoView(TabSearchResultsList.SelectedItem);
+        }
+        else if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            JumpToSelectedTabSearchResult();
+        }
+    }
+
+    private void TabSearchResultsList_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        => JumpToSelectedTabSearchResult();
+
+    private void JumpToSelectedTabSearchResult()
+    {
+        if (TabSearchResultsList.SelectedItem is BrowserTabItem tab)
+        {
+            TabSearchModalOverlay.Visibility = Visibility.Collapsed;
+            SetModalsWebVisibility(true);
+            if (!tab.IsIncognito)
+            {
+                var grp = _groups.FirstOrDefault(g => g.Id == tab.GroupId);
+                if (grp is not null && grp.IsCollapsed) grp.IsCollapsed = false;
+            }
+            SwitchToTab(tab);
+            ScrollTabIntoView(tab);
+        }
+    }
+
     private void BtnGoogleSignOut_Click(object sender, RoutedEventArgs e)
     {
         _cloudSyncDebounceCts?.Cancel();
@@ -6092,7 +6276,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
-    private async Task SyncWithGoogleAsync(bool autoOnStartup = false, bool forceUpload = false, string? initialAccessToken = null)
+    private async Task SyncWithGoogleAsync(bool autoOnStartup = false, bool forceUpload = false, string? initialAccessToken = null, bool forceDownload = false)
     {
         if (_isCloudSyncInFlight) return;
         var refreshToken = SessionStorageService.UnprotectString(_sessionData.EncryptedGoogleRefreshToken);
@@ -6116,7 +6300,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
             var shouldApplyCloud = cloudPayload is not null &&
                                    !forceUpload &&
-                                   (_sessionData.LastSyncedAt == DateTime.MinValue || cloudPayload.UpdatedAtUtc > _sessionData.LocalUpdatedAt);
+                                   (forceDownload || _sessionData.LastSyncedAt == DateTime.MinValue || cloudPayload.UpdatedAtUtc > _sessionData.LocalUpdatedAt);
 
             if (shouldApplyCloud && cloudPayload is not null)
             {
@@ -6134,11 +6318,37 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         catch (Exception ex)
         {
-            if (!autoOnStartup)
+            var isExpired = ex.Message.Contains("invalid_grant", StringComparison.OrdinalIgnoreCase) ||
+                            ex.Message.Contains("expired or revoked", StringComparison.OrdinalIgnoreCase);
+            if (isExpired)
             {
-                MessageBox.Show($"Senkronizasyon hatası:\n{ex.Message}", "Google Senkronizasyonu", MessageBoxButton.OK, MessageBoxImage.Warning);
+                _sessionData.EncryptedGoogleRefreshToken = string.Empty;
+                SessionStorageService.Save(_sessionData);
+                UpdateGoogleSyncUi();
+                GoogleSyncStatusText.Text = "⚠️ Oturum süresi doldu (Yeniden giriş yapın)";
+                if (!autoOnStartup)
+                {
+                    var res = MessageBox.Show(
+                        "Google oturumunuzun süresi dolmuş veya iptal edilmiş. Şimdi yeniden giriş yapmak ister misiniz?",
+                        "Google Senkronizasyonu",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Question);
+                    if (res == MessageBoxResult.Yes)
+                    {
+                        _isCloudSyncInFlight = false;
+                        BtnGoogleSignIn_Click(this, new RoutedEventArgs());
+                        return;
+                    }
+                }
             }
-            UpdateGoogleSyncUi();
+            else
+            {
+                if (!autoOnStartup)
+                {
+                    MessageBox.Show($"Senkronizasyon hatası:\n{ex.Message}", "Google Senkronizasyonu", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                UpdateGoogleSyncUi();
+            }
         }
         finally
         {

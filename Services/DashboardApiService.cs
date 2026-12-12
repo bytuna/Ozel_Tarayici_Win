@@ -5,7 +5,15 @@ using System.Text.Json;
 namespace OzelTarayici.Services;
 
 public sealed record LocationSearchResult(string DisplayName, double Latitude, double Longitude);
-public sealed record WeatherInfo(string Icon, string TemperatureText, string Description);
+public sealed record DailyForecastItem(string DayLabel, string Icon, string TempRange, string Description);
+public sealed record WeatherInfo(
+    string Icon,
+    string TemperatureText,
+    string Description,
+    string FeelsLikeText = "",
+    string HumidityText = "",
+    string WindText = "",
+    List<DailyForecastItem>? DailyForecast = null);
 public sealed record PrayerTimesInfo(
     string Imsak,
     string Gunesh,
@@ -62,21 +70,69 @@ public static class DashboardApiService
         {
             var latStr = lat.ToString(CultureInfo.InvariantCulture);
             var lonStr = lon.ToString(CultureInfo.InvariantCulture);
-            var url = $"https://api.open-meteo.com/v1/forecast?latitude={latStr}&longitude={lonStr}&current_weather=true";
+            var url = $"https://api.open-meteo.com/v1/forecast?latitude={latStr}&longitude={lonStr}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4";
             var json = await Http.GetStringAsync(url);
             using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("current_weather", out var cw)) return null;
+            if (!doc.RootElement.TryGetProperty("current", out var cw)) return null;
 
-            var temp = cw.TryGetProperty("temperature", out var t) ? Math.Round(t.GetDouble()) : 0;
-            var code = cw.TryGetProperty("weathercode", out var wc) ? wc.GetInt32() : 0;
+            var temp = cw.TryGetProperty("temperature_2m", out var t) ? Math.Round(t.GetDouble()) : 0;
+            var feelsLike = cw.TryGetProperty("apparent_temperature", out var fl) ? Math.Round(fl.GetDouble()) : temp;
+            var humidity = cw.TryGetProperty("relative_humidity_2m", out var hm) ? Math.Round(hm.GetDouble()) : 0;
+            var wind = cw.TryGetProperty("wind_speed_10m", out var wd) ? Math.Round(wd.GetDouble()) : 0;
+            var code = cw.TryGetProperty("weather_code", out var wc) ? wc.GetInt32() : 0;
             var (icon, desc) = MapWeatherCode(code);
 
-            return new WeatherInfo(icon, $"{temp}°C", desc);
+            var forecast = new List<DailyForecastItem>();
+            if (doc.RootElement.TryGetProperty("daily", out var daily) &&
+                daily.TryGetProperty("time", out var dates) &&
+                daily.TryGetProperty("weather_code", out var codes) &&
+                daily.TryGetProperty("temperature_2m_max", out var maxs) &&
+                daily.TryGetProperty("temperature_2m_min", out var mins))
+            {
+                var tr = new CultureInfo("tr-TR");
+                var count = Math.Min(dates.GetArrayLength(), 4);
+                for (int i = 1; i < count; i++)
+                {
+                    var dateStr = dates[i].GetString() ?? string.Empty;
+                    var dayLabel = DateTime.TryParse(dateStr, out var dt) ? dt.ToString("ddd dd MMM", tr) : dateStr;
+                    var dCode = i < codes.GetArrayLength() ? codes[i].GetInt32() : 0;
+                    var (dIcon, dDesc) = MapWeatherCode(dCode);
+                    var tMax = i < maxs.GetArrayLength() ? Math.Round(maxs[i].GetDouble()) : 0;
+                    var tMin = i < mins.GetArrayLength() ? Math.Round(mins[i].GetDouble()) : 0;
+                    forecast.Add(new DailyForecastItem(dayLabel, dIcon, $"{tMin}° / {tMax}°", dDesc));
+                }
+            }
+
+            return new WeatherInfo(
+                icon,
+                $"{temp}°C",
+                desc,
+                $"{feelsLike}°C",
+                $"%{humidity}",
+                $"{wind} km/s",
+                forecast);
         }
         catch
         {
             return null;
         }
+    }
+
+    public static async Task<string?> FetchLatestGitHubVersionAsync()
+    {
+        try
+        {
+            const string url = "https://raw.githubusercontent.com/bytuna/Ozel_Tarayici_Win/main/OzelTarayici.csproj";
+            var content = await Http.GetStringAsync(url);
+            var start = content.IndexOf("<Version>", StringComparison.OrdinalIgnoreCase);
+            var end = content.IndexOf("</Version>", StringComparison.OrdinalIgnoreCase);
+            if (start >= 0 && end > start)
+            {
+                return content[(start + 9)..end].Trim();
+            }
+        }
+        catch { }
+        return null;
     }
 
     public static async Task<PrayerTimesInfo?> FetchPrayerTimesAsync(double lat, double lon)
