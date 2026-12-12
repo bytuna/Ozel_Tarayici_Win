@@ -102,7 +102,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private string _selectedGroupColorHex = "#00B37E";
 
     private string? _lastDownloadPath;
+    private const string HomeSentinelUrl = "about:blank#ozel-home";
+    private static bool IsHomeSentinelUrl(string? url) =>
+        string.Equals(url?.Trim(), HomeSentinelUrl, StringComparison.OrdinalIgnoreCase);
+
     private DateTime _lastNavActionAt = DateTime.MinValue;
+    private DateTime _lastMouseNavAt = DateTime.MinValue;
     private string _lastNotifiedPrayer = string.Empty;
     private DateTime _lastWeatherRefreshDate = DateTime.Today;
     private DateTime _lastWeatherRefreshAt = DateTime.Now;
@@ -138,6 +143,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         Application.Current.SessionEnding += (_, _) => SaveCurrentSessionState();
         SizeChanged += (_, _) => UpdateDynamicTabWidths();
         PreviewKeyDown += MainWindow_PreviewKeyDown;
+        SourceInitialized += MainWindow_SourceInitialized;
         System.Windows.Interop.ComponentDispatcher.ThreadFilterMessage += ComponentDispatcher_ThreadFilterMessage;
 
         _clockTimer.Tick += ClockTimer_Tick;
@@ -730,7 +736,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         await InitializeWebViewForTabAsync(tab);
 
-        if (!tab.IsHome && Uri.TryCreate(NormalizeUrl(initialUrl), UriKind.Absolute, out var uri))
+        if (tab.IsHome)
+        {
+            webView.CoreWebView2?.Navigate(HomeSentinelUrl);
+        }
+        else if (Uri.TryCreate(NormalizeUrl(initialUrl), UriKind.Absolute, out var uri))
         {
             webView.CoreWebView2?.Navigate(uri.ToString());
         }
@@ -910,6 +920,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             {
                 Dispatcher.BeginInvoke(() => BtnForward_Click(this, new RoutedEventArgs()));
             }
+            else if (msg == "__mouse_back" || msg == "__mouse_forward")
+            {
+                TriggerMouseNavigation(goBack: msg == "__mouse_back");
+            }
             else if (msg.StartsWith("{", StringComparison.Ordinal))
             {
                 var sourceUrl = msgArgs.Source ?? string.Empty;
@@ -959,6 +973,17 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         core.NavigationStarting += (_, navArgs) =>
         {
             lastNavigatingUri = navArgs.Uri ?? string.Empty;
+            if (IsHomeSentinelUrl(lastNavigatingUri))
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    tab.IsPdfDocument = false;
+                    tab.IsLoading = false;
+                    if (tab == _activeTab) LoadingBadge.Visibility = Visibility.Collapsed;
+                });
+                return;
+            }
+
             var isPdf = WebViewPrivacyService.IsPdfUrl(lastNavigatingUri);
             Dispatcher.BeginInvoke(() =>
             {
@@ -1036,8 +1061,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 tab.IsLoading = false;
                 tab.CanGoBack = core.CanGoBack;
                 tab.CanGoForward = core.CanGoForward;
-                if (!tab.IsHome)
+                if (IsHomeSentinelUrl(core.Source))
                 {
+                    tab.IsHome = true;
+                    tab.IsPdfDocument = false;
+                    tab.Url = "homepage";
+                    tab.FaviconSource = null;
+                    tab.IsPlayingAudio = false;
+                    tab.Title = tab.IsIncognito ? "Gizli Sekme" : "Ana Sayfa";
+                }
+                else if (!string.IsNullOrWhiteSpace(core.Source) &&
+                         !core.Source.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
+                {
+                    tab.IsHome = false;
                     tab.Url = core.Source;
                     if (!string.IsNullOrWhiteSpace(core.DocumentTitle))
                     {
@@ -1051,6 +1087,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 if (tab == _activeTab)
                 {
                     LoadingBadge.Visibility = Visibility.Collapsed;
+                    RefreshWebViewHosts();
                     UpdateAddressAndNavState();
                 }
                 if (!_isInitializingSession) SaveCurrentSessionState();
@@ -1101,14 +1138,45 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             Dispatcher.BeginInvoke(() =>
             {
-                if (!tab.IsHome)
+                var src = core.Source ?? string.Empty;
+                if (IsHomeSentinelUrl(src))
                 {
-                    tab.Url = core.Source;
-                    if (tab == _activeTab)
+                    tab.IsHome = true;
+                    tab.IsPdfDocument = false;
+                    tab.Url = "homepage";
+                    tab.FaviconSource = null;
+                    tab.IsPlayingAudio = false;
+                    tab.Title = tab.IsIncognito ? "Gizli Sekme" : "Ana Sayfa";
+                }
+                else if (!string.IsNullOrWhiteSpace(src) &&
+                         !src.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
+                {
+                    tab.IsHome = false;
+                    tab.Url = src;
+                    if (!string.IsNullOrWhiteSpace(core.DocumentTitle))
                     {
-                        SetAddressBoxText(tab.Url);
-                        UpdateSiteShieldAndExternalButtons();
+                        tab.Title = core.DocumentTitle;
                     }
+                }
+                tab.CanGoBack = core.CanGoBack;
+                tab.CanGoForward = core.CanGoForward;
+                if (tab == _activeTab)
+                {
+                    RefreshWebViewHosts();
+                    UpdateAddressAndNavState();
+                }
+            });
+        };
+
+        core.HistoryChanged += (_, _) =>
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                tab.CanGoBack = core.CanGoBack;
+                tab.CanGoForward = core.CanGoForward;
+                if (tab == _activeTab)
+                {
+                    UpdateAddressAndNavState();
                 }
             });
         };
@@ -1471,7 +1539,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         if (_activeTab is null) return;
         SetAddressBoxText(_activeTab.IsHome ? string.Empty : _activeTab.Url);
-        BtnBack.IsEnabled = _activeTab.CanGoBack || !_activeTab.IsHome;
+        BtnBack.IsEnabled = _activeTab.CanGoBack;
         BtnForward.IsEnabled = _activeTab.CanGoForward;
         LoadingBadge.Visibility = _activeTab.IsLoading ? Visibility.Visible : Visibility.Collapsed;
 
@@ -1600,6 +1668,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             _activeTab.FaviconSource = null;
             _activeTab.IsPlayingAudio = false;
             _activeTab.Title = _activeTab.IsIncognito ? "Gizli Sekme" : "Ana Sayfa";
+            if (_activeTab.WebView?.CoreWebView2 is { } homeCore && !IsHomeSentinelUrl(homeCore.Source))
+            {
+                homeCore.Navigate(HomeSentinelUrl);
+            }
             RefreshWebViewHosts();
             UpdateAddressAndNavState();
             return;
@@ -1709,6 +1781,48 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         UpdatePrayerCountdown(DateTime.Now);
     }
 
+    private void MainWindow_SourceInitialized(object? sender, EventArgs e)
+    {
+        var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        System.Windows.Interop.HwndSource.FromHwnd(handle)?.AddHook(MainWindow_WndProc);
+    }
+
+    private IntPtr MainWindow_WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WM_APPCOMMAND = 0x0319;
+        const int APPCOMMAND_BROWSER_BACKWARD = 1;
+        const int APPCOMMAND_BROWSER_FORWARD = 2;
+
+        if (msg != WM_APPCOMMAND) return IntPtr.Zero;
+
+        var cmd = (int)((lParam.ToInt64() >> 16) & 0x0FFF);
+        if (cmd != APPCOMMAND_BROWSER_BACKWARD && cmd != APPCOMMAND_BROWSER_FORWARD) return IntPtr.Zero;
+
+        handled = true;
+        TriggerMouseNavigation(goBack: cmd == APPCOMMAND_BROWSER_BACKWARD);
+        return new IntPtr(1);
+    }
+
+    /// <summary>
+    /// Fare ileri/geri tuşu birden fazla kaynaktan (WPF, WebView betiği, WM_APPCOMMAND) gelebilir;
+    /// tek basışın tek gezinme sayılması için 500 ms içindeki tekrarlar yok sayılır.
+    /// </summary>
+    private void TriggerMouseNavigation(bool goBack)
+    {
+        var now = DateTime.UtcNow;
+        if ((now - _lastMouseNavAt).TotalMilliseconds < 500) return;
+        _lastMouseNavAt = now;
+
+        if (goBack)
+        {
+            Dispatcher.BeginInvoke(() => BtnBack_Click(this, new RoutedEventArgs()));
+        }
+        else
+        {
+            Dispatcher.BeginInvoke(() => BtnForward_Click(this, new RoutedEventArgs()));
+        }
+    }
+
     private void ComponentDispatcher_ThreadFilterMessage(ref System.Windows.Interop.MSG msg, ref bool handled)
     {
         if (!IsVisible || !IsActive) return;
@@ -1757,29 +1871,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (msg.message == WM_XBUTTONDOWN)
         {
             var xButton = (int)((msg.wParam.ToInt64() >> 16) & 0xFFFF);
-            if (xButton == 1)
+            if (xButton == 1 || xButton == 2)
             {
                 handled = true;
-                Dispatcher.BeginInvoke(() => BtnBack_Click(this, new RoutedEventArgs()));
-            }
-            else if (xButton == 2)
-            {
-                handled = true;
-                Dispatcher.BeginInvoke(() => BtnForward_Click(this, new RoutedEventArgs()));
+                TriggerMouseNavigation(goBack: xButton == 1);
             }
         }
         else if (msg.message == WM_APPCOMMAND)
         {
             var cmd = (int)((msg.lParam.ToInt64() >> 16) & 0x0FFF);
-            if (cmd == APPCOMMAND_BROWSER_BACKWARD)
+            if (cmd == APPCOMMAND_BROWSER_BACKWARD || cmd == APPCOMMAND_BROWSER_FORWARD)
             {
                 handled = true;
-                Dispatcher.BeginInvoke(() => BtnBack_Click(this, new RoutedEventArgs()));
-            }
-            else if (cmd == APPCOMMAND_BROWSER_FORWARD)
-            {
-                handled = true;
-                Dispatcher.BeginInvoke(() => BtnForward_Click(this, new RoutedEventArgs()));
+                TriggerMouseNavigation(goBack: cmd == APPCOMMAND_BROWSER_BACKWARD);
             }
         }
     }
@@ -3912,10 +4016,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             core.GoBack();
         }
-        else if (!_activeTab.IsHome && !_activeTab.IsLoading)
-        {
-            NavigateActiveTab("homepage");
-        }
     }
 
     private void BtnForward_Click(object sender, RoutedEventArgs e)
@@ -3927,11 +4027,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var core = _activeTab?.WebView?.CoreWebView2;
         if (core is not null && core.CanGoForward)
         {
-            if (_activeTab!.IsHome)
-            {
-                _activeTab.IsHome = false;
-                RefreshWebViewHosts();
-            }
             core.GoForward();
         }
     }

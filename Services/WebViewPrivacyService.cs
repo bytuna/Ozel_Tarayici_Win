@@ -326,6 +326,19 @@ public static class WebViewPrivacyService
               }
             }, true);
 
+            const isNavMouseButton = (e) => e.button === 3 || e.button === 4;
+            window.addEventListener('mousedown', (e) => {
+              if (!isNavMouseButton(e)) return;
+              e.preventDefault();
+              e.stopPropagation();
+            }, true);
+            window.addEventListener('mouseup', (e) => {
+              if (!isNavMouseButton(e)) return;
+              e.preventDefault();
+              e.stopPropagation();
+              window.chrome?.webview?.postMessage(e.button === 3 ? '__mouse_back' : '__mouse_forward');
+            }, true);
+
             const seenErrors = new Set();
             const reportPageErr = (kind, msg, src) => {
               try {
