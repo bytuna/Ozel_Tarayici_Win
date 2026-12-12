@@ -35,7 +35,7 @@ public sealed class GoogleSyncPayload
     public bool IsAntiFingerprintEnabled { get; set; } = true;
     public bool RememberTabs { get; set; } = true;
     public bool MinimizeToTrayOnClose { get; set; }
-    public bool AutoSleepInactiveTabs { get; set; } = true;
+    public bool AutoSleepInactiveTabs { get; set; } = false;
     public bool RunOnWindowsStartup { get; set; }
     public bool IsSidebarPinned { get; set; } = true;
 }

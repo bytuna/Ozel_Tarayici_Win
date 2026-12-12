@@ -1402,7 +1402,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             {
                 StopActiveFindSession(hideFindBar: true);
             }
-            if (_activeTab is not null) _activeTab.IsSelected = false;
+            if (_activeTab is not null)
+            {
+                _activeTab.IsSelected = false;
+                _activeTab.LastActiveAt = DateTime.Now;
+            }
             _activeTab = tab;
             _activeTab.IsSelected = true;
             _activeTab.LastActiveAt = DateTime.Now;
@@ -2920,6 +2924,34 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             ToggleGroupCollapse(group);
         }
+    }
+
+    private void GroupMenuSleep_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem mi || mi.Tag is not TabGroup group) return;
+
+        var groupTabs = _tabs.Where(t => !t.IsIncognito && t.GroupId == group.Id).ToList();
+        if (groupTabs.Count == 0) return;
+
+        if (_tabs.Count <= 1)
+        {
+            MessageBox.Show("Açık olan tek sekme uyutulamaz.", "Sekme Uyut", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (_activeTab is not null && groupTabs.Contains(_activeTab))
+        {
+            var other = _tabs.FirstOrDefault(t => t.IsIncognito || t.GroupId != group.Id);
+            if (other is not null) SwitchToTab(other);
+        }
+
+        foreach (var tab in groupTabs)
+        {
+            if (tab == _activeTab) continue;
+            SleepTab(tab);
+        }
+
+        RefreshWebViewHosts();
     }
 
     private void ToggleGroupCollapse(TabGroup group)

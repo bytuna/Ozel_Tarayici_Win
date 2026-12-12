@@ -324,6 +324,7 @@
                                                         <Separator/>
                                                         <MenuItem Header="✏️ Grubu Düzenle (Ad / Renk)" Click="GroupMenuEdit_Click" Tag="{Binding}"/>
                                                         <MenuItem Header="Grubu Katla / Aç" Click="GroupMenuToggleCollapse_Click" Tag="{Binding}"/>
+                                                        <MenuItem Header="💤 Gruptaki Sekmeleri Uyut (RAM Tasarrufu)" Click="GroupMenuSleep_Click" Tag="{Binding}"/>
                                                         <MenuItem Header="Grubu Sil (Sekmeleri Genel'e Taşı)" Click="GroupMenuDelete_Click" Tag="{Binding}"/>
                                                     </ContextMenu>
                                                 </Border.ContextMenu>
@@ -1529,7 +1530,7 @@
                                     <ui:ToggleSwitch x:Name="ChkFingerprint" Content="Yerleşik İzleme Koruması (Edge)" ToolTip="Microsoft Edge'in yerel Temel (Basic) İzleme Korumasını kullanır; siteler arası SSO girişlerini bozmaz." IsChecked="True" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
                                     <ui:ToggleSwitch x:Name="ChkBlockCookies" Content="Her Sayfada Çerezleri Sil" ToolTip="Dikkat: Açıkken her sayfa yüklenişinde site oturum çerezleri silinir." IsChecked="False" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
                                     <ui:ToggleSwitch x:Name="ChkRememberTabs" Content="Kapanışta Sekmeleri Hatırla" IsChecked="True" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
-                                    <ui:ToggleSwitch x:Name="ChkAutoSleepTabs" Content="Kullanılmayan Sekmeleri Uyut" IsChecked="True" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
+                                    <ui:ToggleSwitch x:Name="ChkAutoSleepTabs" Content="Kullanılmayan Sekmeleri Uyut" ToolTip="Açıkken 15 dakika kullanılmayan sekmeler RAM tasarrufu için otomatik uyutulur. Kapalıyken sekmeleri sağ tık menüsünden manuel uyutabilirsiniz." IsChecked="False" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
                                     <ui:ToggleSwitch x:Name="ChkMinimizeToTray" Content="Kapatınca Sistem Tepsisinde Çalış" IsChecked="False" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
                                     <ui:ToggleSwitch x:Name="ChkRunOnStartup" Content="Windows Açılışında Başlat" IsChecked="False" Margin="0,4" Checked="ChkRunOnStartup_Changed" Unchecked="ChkRunOnStartup_Changed"/>
                                 </StackPanel>

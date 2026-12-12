@@ -497,7 +497,7 @@ public sealed class AppSessionData
     public List<string> CompatibleDomains { get; set; } = new();
     public bool RememberTabs { get; set; } = true;
     public bool MinimizeToTrayOnClose { get; set; }
-    public bool AutoSleepInactiveTabs { get; set; } = true;
+    public bool AutoSleepInactiveTabs { get; set; } = false;
     public bool RunOnWindowsStartup { get; set; }
     public bool IsSidebarPinned { get; set; } = true;
 
