@@ -57,9 +57,8 @@ dotnet publish OzelTarayici.csproj -c Release -r win-x64 --self-contained true -
 powershell -ExecutionPolicy Bypass -File .\OzelTarayici_Kurulum.ps1
 ```
 
-> **Diğer PC İçin Önemli Kullanım Notları (`v1.0.11`):**
+> **Diğer PC İçin Önemli Kullanım Notları (`v1.0.16`):**
 > * `dotnet` komutu sistem `PATH`'inde tanımlı değilse 2. satırda `dotnet` yerine `%USERPROFILE%\.dotnet\dotnet.exe` kullanın.
 > * **Oturum Atma / Giriş Döngüsü Yaşamamak İçin:** Ayarlar → *Gizlilik Kalkanı* altındaki **"Her Sayfada Site Çerezlerini Sil (Oturumları Kapatır)"** seçeneğinin **kapalı** olduğundan emin olun (aksi halde JLCPCB vb. sitelerde her sayfa yüklenişinde oturum çerezi silinir).
-> * **Fatura / Sözleşme PDF İndirme:** Sitenin kendi JS `Download` butonu CDN/CORS hatası verirse sayfa üzerinde **Sağ Tık → `📄 Sayfayı PDF Olarak Kaydet`** (veya `Ctrl+P`) ile metni seçilebilir net vektörel PDF olarak doğrudan indirebilirsiniz.
-> * **Sürüm & Hata Takibi:** Güncellemenin doğru yüklendiğini **Ayarlar** çekmecesinin en altındaki sürüm rozetinden (`v1.0.11`) doğrulayabilir, sorun yaşarsanız **📋 Logları Gör** veya **📂 Log Klasörü** üzerinden kayıtları inceleyebilirsiniz.
+> * **Sürüm & Hata Takibi:** Güncellemenin doğru yüklendiğini **Ayarlar** çekmecesinin en altındaki sürüm rozetinden (`v1.0.16`) doğrulayabilir, sorun yaşarsanız **📋 Logları Gör** veya **📂 Log Klasörü** üzerinden kayıtları inceleyebilirsiniz.
 > * **Google Senkronizasyonu:** İlk açılışta **Ayarlar → Google Senkronizasyonu → ⚙️ → Client Secret** alanına istemci sırrını girip Google hesabınızla giriş yapmanız yeterlidir.
