@@ -262,18 +262,44 @@ public static class DashboardApiService
             if (!Uri.TryCreate(siteUrl, UriKind.Absolute, out var uri) || string.IsNullOrWhiteSpace(uri.Host))
                 return null;
 
-            var faviconApi = $"https://www.google.com/s2/favicons?domain={Uri.EscapeDataString(uri.Host)}&sz=64";
-            var bytes = await Http.GetByteArrayAsync(faviconApi);
-            if (bytes.Length == 0) return null;
+            var host = uri.Host;
+            var candidates = new List<string>
+            {
+                $"https://www.google.com/s2/favicons?domain={Uri.EscapeDataString(host)}&sz=64"
+            };
 
-            using var ms = new System.IO.MemoryStream(bytes);
-            var bmp = new System.Windows.Media.Imaging.BitmapImage();
-            bmp.BeginInit();
-            bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-            bmp.StreamSource = ms;
-            bmp.EndInit();
-            bmp.Freeze();
-            return bmp;
+            var parts = host.Split('.', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length > 2)
+            {
+                var rootDomain = string.Join('.', parts[^2], parts[^1]);
+                candidates.Add($"https://www.google.com/s2/favicons?domain={Uri.EscapeDataString(rootDomain)}&sz=64");
+                candidates.Add($"https://icons.duckduckgo.com/ip3/{Uri.EscapeDataString(rootDomain)}.ico");
+            }
+            candidates.Add($"https://icons.duckduckgo.com/ip3/{Uri.EscapeDataString(host)}.ico");
+
+            foreach (var faviconUrl in candidates)
+            {
+                try
+                {
+                    var bytes = await Http.GetByteArrayAsync(faviconUrl);
+                    if (bytes.Length == 0) continue;
+
+                    using var ms = new System.IO.MemoryStream(bytes);
+                    var bmp = new System.Windows.Media.Imaging.BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                    bmp.StreamSource = ms;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    return bmp;
+                }
+                catch
+                {
+                    // Try next favicon candidate
+                }
+            }
+
+            return null;
         }
         catch
         {

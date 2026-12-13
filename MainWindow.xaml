@@ -1733,6 +1733,7 @@
                                     <Button Style="{StaticResource PillActionButton}" Margin="0,0,3,0" Padding="6,6" FontSize="11.5" Content="📋 Logları Gör" ToolTip="Son hata ve olay loglarını uygulama içinde görüntüle" Click="BtnOpenErrorLogModal_Click"/>
                                     <Button Style="{StaticResource PillActionButton}" Margin="3,0,0,0" Padding="6,6" FontSize="11.5" Content="📂 Log Klasörü" ToolTip="Log dosyalarının tutulduğu klasörü Explorer'da aç" Click="BtnOpenLogsFolder_Click"/>
                                 </UniformGrid>
+                                <Button x:Name="BtnCheckUpdates" Style="{StaticResource PillActionButton}" Margin="0,6,0,0" Padding="6,6" FontSize="11.5" Content="🔄 Güncellemeleri Kontrol Et" ToolTip="GitHub üzerinde yeni sürüm olup olmadığını kontrol et" Click="BtnCheckUpdates_Click"/>
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -2286,6 +2287,47 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
                 </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- OTOMATİK GÜNCELLEME MODALI -->
+        <Grid x:Name="UpdateModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
+            <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="500" Padding="20" VerticalAlignment="Center" HorizontalAlignment="Center">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <Button x:Name="BtnCloseUpdateModal" DockPanel.Dock="Right" Style="{StaticResource IconToolButton}" Content="✕" Click="BtnCloseUpdateModal_Click"/>
+                        <TextBlock Text="🚀 Güncelleme Mevcut" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
+                    </DockPanel>
+
+                    <TextBlock x:Name="UpdateVersionSummaryText" Text="Mevcut sürüm: v1.0.16 → Yeni sürüm: v1.0.17" FontSize="13" FontWeight="SemiBold" Foreground="#38BDF8" Margin="0,0,0,4"/>
+                    <TextBlock x:Name="UpdateSizeText" Text="" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
+
+                    <TextBlock Text="Yenilikler / Sürüm Notları:" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                    <TextBox x:Name="UpdateNotesBox"
+                             IsReadOnly="True"
+                             TextWrapping="Wrap"
+                             Height="140"
+                             VerticalScrollBarVisibility="Auto"
+                             Padding="10"
+                             FontSize="12"
+                             Background="{DynamicResource AppBgBrush}"
+                             Foreground="{DynamicResource TextPrimaryBrush}"
+                             BorderBrush="{DynamicResource BorderBrushSubtle}"
+                             Margin="0,0,0,12"/>
+
+                    <StackPanel x:Name="UpdateProgressPanel" Visibility="Collapsed" Margin="0,0,0,12">
+                        <ProgressBar x:Name="UpdateDownloadProgress" Height="10" Minimum="0" Maximum="100" Value="0" Margin="0,0,0,6"/>
+                        <TextBlock x:Name="UpdateStatusText" Text="İndiriliyor..." FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    </StackPanel>
+
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="BtnCancelUpdate" Style="{StaticResource PillActionButton}" Content="Sonra" Margin="0,0,8,0" Padding="14,7" Click="BtnCloseUpdateModal_Click"/>
+                            <Button x:Name="BtnStartUpdateDownload" Content="⬇️ İndir ve Yükle" Padding="14,7" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" FontWeight="SemiBold" Cursor="Hand" Click="BtnStartUpdateDownload_Click"/>
+                        </StackPanel>
+                        <Button x:Name="BtnOpenReleasePage" Style="{StaticResource PillActionButton}" Content="🌐 GitHub'da Aç" Padding="10,7" HorizontalAlignment="Left" Click="BtnOpenReleasePage_Click"/>
+                    </DockPanel>
+                </StackPanel>
             </Border>
         </Grid>
     </Grid>
