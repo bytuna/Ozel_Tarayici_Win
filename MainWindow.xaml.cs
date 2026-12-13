@@ -55,6 +55,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private PrayerTimesInfo? _todayPrayerTimes;
     private WeatherInfo? _latestWeatherInfo;
     private bool _versionCheckedFromGitHub;
+    private ReleaseUpdateInfo? _pendingReleaseUpdate;
+    private CancellationTokenSource? _updateDownloadCts;
+    private bool _isDownloadingUpdate;
     private List<LocationSearchResult> _locationSearchResults = new();
     private CancellationTokenSource? _suggestCts;
     private CancellationTokenSource? _findDebounceCts;
@@ -244,6 +247,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             _ = SyncWithGoogleAsync(autoOnStartup: true);
         }
         await RefreshWeatherAndPrayerAsync();
+        _ = CheckForUpdatesOnStartupAsync();
     }
 
     private void SyncCollectionsFromSession()
@@ -2154,6 +2158,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         WebAreaGrid.Visibility = Visibility.Visible;
         SaveCurrentSessionState();
         await RefreshWeatherAndPrayerAsync();
+        _ = CheckForUpdatesOnStartupAsync();
     }
 
     private async void LocSearchBox_KeyDown(object sender, KeyEventArgs e)
@@ -2186,6 +2191,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         WebAreaGrid.Visibility = Visibility.Visible;
         SaveCurrentSessionState();
         await RefreshWeatherAndPrayerAsync();
+        _ = CheckForUpdatesOnStartupAsync();
     }
 
     private void BtnClosePrayerToast_Click(object sender, RoutedEventArgs e) => PrayerToast.Visibility = Visibility.Collapsed;
@@ -4791,6 +4797,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 () => ChkBlockCookies.IsChecked == true,
                 () => ChkFingerprint.IsChecked == true,
                 IsUrlCompatible);
+            await SidebarWhatsAppMobileService.ConfigureAsync(SidebarWebView.CoreWebView2);
         }
     }
 
@@ -5168,27 +5175,178 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (!_versionCheckedFromGitHub)
             {
                 _versionCheckedFromGitHub = true;
-                _ = CheckGitHubUpdateBadgeAsync(appVer);
+                _ = CheckForAppUpdateAsync(showUpToDateMessage: false, openModalIfAvailable: false);
             }
         }
         catch { }
     }
 
-    private async Task CheckGitHubUpdateBadgeAsync(string currentVer)
+    private async Task CheckForUpdatesOnStartupAsync()
     {
-        var latest = await DashboardApiService.FetchLatestGitHubVersionAsync();
-        if (string.IsNullOrWhiteSpace(latest)) return;
-
-        var cleanCurrent = currentVer.TrimStart('v', 'V');
-        if (Version.TryParse(latest, out var vLatest) && Version.TryParse(cleanCurrent, out var vCurrent))
+        try
         {
-            await Dispatcher.InvokeAsync(() =>
-            {
-                AppVersionBadgeText.Text = vLatest > vCurrent
-                    ? $"{currentVer} → v{latest}!"
-                    : $"{currentVer} ✓";
-            });
+            await Task.Delay(3000);
+            if (_versionCheckedFromGitHub) return;
+            _versionCheckedFromGitHub = true;
+            await CheckForAppUpdateAsync(showUpToDateMessage: false, openModalIfAvailable: true);
         }
+        catch { }
+    }
+
+    private async void BtnCheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        BtnCheckUpdates.IsEnabled = false;
+        BtnCheckUpdates.Content = "⏳ Kontrol ediliyor...";
+        try
+        {
+            _versionCheckedFromGitHub = true;
+            await CheckForAppUpdateAsync(showUpToDateMessage: true, openModalIfAvailable: true);
+        }
+        finally
+        {
+            BtnCheckUpdates.IsEnabled = true;
+            BtnCheckUpdates.Content = "🔄 Güncellemeleri Kontrol Et";
+        }
+    }
+
+    private async Task CheckForAppUpdateAsync(bool showUpToDateMessage, bool openModalIfAvailable)
+    {
+        var currentVer = ErrorLogService.GetAppVersionString();
+        var result = await AppUpdateService.CheckForUpdateAsync(currentVer);
+
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (result.IsUpdateAvailable && result.UpdateInfo is not null)
+            {
+                AppVersionBadgeText.Text = $"{currentVer} → {result.UpdateInfo.TagName}!";
+                if (openModalIfAvailable)
+                {
+                    ShowUpdateModal(result.CurrentVersion, result.UpdateInfo);
+                }
+            }
+            else if (result.UpdateInfo is not null)
+            {
+                AppVersionBadgeText.Text = $"{currentVer} ✓";
+                if (showUpToDateMessage)
+                {
+                    MessageBox.Show(
+                        $"Özel Tarayıcı güncel! (v{result.CurrentVersion})",
+                        "Güncelleme Kontrolü",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                }
+            }
+            else if (showUpToDateMessage)
+            {
+                MessageBox.Show(
+                    $"Güncelleme kontrol edilemedi: {result.ErrorMessage ?? "Bilinmeyen hata"}",
+                    "Güncelleme Kontrolü",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+        });
+    }
+
+    private void ShowUpdateModal(string currentVer, ReleaseUpdateInfo info)
+    {
+        _pendingReleaseUpdate = info;
+        UpdateVersionSummaryText.Text = $"Mevcut sürüm: v{currentVer} → Yeni sürüm: {info.TagName}";
+        UpdateSizeText.Text = info.ExeSizeBytes > 0
+            ? $"İndirme boyutu: {info.ExeSizeBytes / (1024.0 * 1024.0):F1} MB"
+            : "Doğrudan .exe paketi Release içinde bulunamadı; GitHub sayfasından indirilebilir.";
+        UpdateNotesBox.Text = string.IsNullOrWhiteSpace(info.ReleaseNotes)
+            ? "Bu sürüm için sürüm notu eklenmemiş."
+            : info.ReleaseNotes;
+
+        UpdateProgressPanel.Visibility = Visibility.Collapsed;
+        UpdateDownloadProgress.Value = 0;
+        UpdateStatusText.Text = string.Empty;
+
+        BtnStartUpdateDownload.IsEnabled = !string.IsNullOrWhiteSpace(info.ExeDownloadUrl);
+        BtnStartUpdateDownload.Visibility = string.IsNullOrWhiteSpace(info.ExeDownloadUrl)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        BtnCancelUpdate.Content = "Sonra";
+
+        CloseAllOverlaysAndPopups();
+        SetModalsWebVisibility(false);
+        UpdateModalOverlay.Visibility = Visibility.Visible;
+    }
+
+    private async void BtnStartUpdateDownload_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isDownloadingUpdate || _pendingReleaseUpdate?.ExeDownloadUrl is not { } downloadUrl) return;
+
+        _isDownloadingUpdate = true;
+        _updateDownloadCts = new CancellationTokenSource();
+        BtnStartUpdateDownload.IsEnabled = false;
+        BtnCancelUpdate.Content = "İptal";
+        UpdateProgressPanel.Visibility = Visibility.Visible;
+        UpdateDownloadProgress.Value = 0;
+        UpdateStatusText.Text = "İndirme başlatılıyor...";
+
+        try
+        {
+            var progress = new Progress<(long Downloaded, long Total)>(p =>
+            {
+                if (p.Total > 0)
+                {
+                    var pct = Math.Clamp((double)p.Downloaded / p.Total * 100.0, 0, 100);
+                    UpdateDownloadProgress.IsIndeterminate = false;
+                    UpdateDownloadProgress.Value = pct;
+                    UpdateStatusText.Text =
+                        $"İndiriliyor: %{pct:F0} ({p.Downloaded / (1024.0 * 1024.0):F1} / {p.Total / (1024.0 * 1024.0):F1} MB)";
+                }
+                else
+                {
+                    UpdateDownloadProgress.IsIndeterminate = true;
+                    UpdateStatusText.Text = $"İndiriliyor: {p.Downloaded / (1024.0 * 1024.0):F1} MB";
+                }
+            });
+
+            var tempExePath = await AppUpdateService.DownloadUpdateAsync(downloadUrl, progress, _updateDownloadCts.Token);
+            UpdateDownloadProgress.IsIndeterminate = false;
+            UpdateDownloadProgress.Value = 100;
+            UpdateStatusText.Text = "Güncelleme uygulanıyor, uygulama yeniden başlatılıyor...";
+
+            AppUpdateService.LaunchSelfUpdateAndRestart(tempExePath);
+            Application.Current.Shutdown();
+        }
+        catch (OperationCanceledException)
+        {
+            UpdateStatusText.Text = "İndirme iptal edildi.";
+        }
+        catch (Exception ex)
+        {
+            ErrorLogService.LogError("Updater", "Güncelleme indirilemedi", ex);
+            MessageBox.Show($"Güncelleme indirilemedi:\n{ex.Message}", "Güncelleme Hatası", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _isDownloadingUpdate = false;
+            _updateDownloadCts?.Dispose();
+            _updateDownloadCts = null;
+            BtnStartUpdateDownload.IsEnabled = true;
+            BtnCancelUpdate.Content = "Sonra";
+        }
+    }
+
+    private void BtnCloseUpdateModal_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isDownloadingUpdate)
+        {
+            _updateDownloadCts?.Cancel();
+        }
+        UpdateModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(true);
+    }
+
+    private async void BtnOpenReleasePage_Click(object sender, RoutedEventArgs e)
+    {
+        var url = _pendingReleaseUpdate?.HtmlUrl ?? "https://github.com/bytuna/Ozel_Tarayici_Win/releases";
+        UpdateModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(true);
+        await CreateTabAsync(url, _activeTab?.GroupId ?? "general", false, true);
     }
 
     private void BtnOpenErrorLogModal_Click(object sender, RoutedEventArgs e)
@@ -6080,6 +6238,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         ErrorLogModalOverlay.Visibility = Visibility.Collapsed;
         WeatherDetailModalOverlay.Visibility = Visibility.Collapsed;
         TabSearchModalOverlay.Visibility = Visibility.Collapsed;
+        UpdateModalOverlay.Visibility = Visibility.Collapsed;
         _editingNoteItem = null;
         _reminderNoteItem = null;
         _editingPasswordItem = null;
