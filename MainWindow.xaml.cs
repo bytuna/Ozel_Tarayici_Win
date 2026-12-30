@@ -10293,6 +10293,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         try
         {
+            bool isUnixShell = _activeTerminalSession.Profile.Kind is TerminalShellKind.GitBash or TerminalShellKind.Wsl;
+            var dirSep = isUnixShell ? "/" : "\\";
             var baseDir = _activeTerminalSession.WorkingDirectory;
             var searchDir = baseDir;
             var namePrefix = token;
@@ -10303,9 +10305,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             {
                 typedParent = token[..(lastSep + 1)];
                 namePrefix = token[(lastSep + 1)..];
-                var candidateDir = Path.IsPathRooted(typedParent)
-                    ? typedParent
-                    : Path.GetFullPath(Path.Combine(baseDir, typedParent));
+                var resolveParent = typedParent;
+                if (resolveParent.Length >= 3 && resolveParent[0] == '/' && char.IsLetter(resolveParent[1]) && resolveParent[2] == '/')
+                {
+                    resolveParent = $"{char.ToUpperInvariant(resolveParent[1])}:{resolveParent[2..].Replace('/', '\\')}";
+                }
+                else if (resolveParent.Length >= 3 && (resolveParent[0] == '\\' || resolveParent[0] == '/') && char.IsLetter(resolveParent[1]) && resolveParent[2] == ':')
+                {
+                    resolveParent = resolveParent[1..];
+                }
+
+                var candidateDir = Path.IsPathRooted(resolveParent)
+                    ? resolveParent
+                    : Path.GetFullPath(Path.Combine(baseDir, resolveParent));
                 if (Directory.Exists(candidateDir))
                     searchDir = candidateDir;
             }
@@ -10320,7 +10332,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 .Select(n =>
                 {
                     var full = Path.Combine(searchDir, n!);
-                    var combined = typedParent + n + (Directory.Exists(full) ? "\\" : string.Empty);
+                    var normalizedParent = isUnixShell ? typedParent.Replace('\\', '/') : typedParent;
+                    var combined = normalizedParent + n + (Directory.Exists(full) ? dirSep : string.Empty);
                     return combined.Contains(' ') ? $"\"{combined}\"" : combined;
                 })
                 .ToList();

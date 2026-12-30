@@ -377,7 +377,7 @@ public static class IntegratedTerminalService
         {
             TerminalShellKind.PowerShell or TerminalShellKind.PowerShell7 => $"Set-Location -LiteralPath '{escaped}'",
             TerminalShellKind.Cmd => $"cd /d \"{directoryPath}\"",
-            TerminalShellKind.GitBash => $"cd '{directoryPath.Replace("\\", "/")}'",
+            TerminalShellKind.GitBash => $"cd '{ConvertToGitBashPath(directoryPath).Replace("'", "'\\''")}'",
             TerminalShellKind.Wsl => $"cd \"$(wslpath -u '{directoryPath.Replace("'", "'\\''")}')\" 2>/dev/null || true",
             _ => string.Empty
         };
@@ -484,6 +484,7 @@ public static class IntegratedTerminalService
 
         if (kind is TerminalShellKind.PowerShell or TerminalShellKind.PowerShell7)
         {
+            trimmed = FixAccidentalLeadingSlashOnWindowsCd(trimmed, isPowerShellOrCmd: true);
             if (trimmed.StartsWith("cd ", StringComparison.OrdinalIgnoreCase) ||
                 trimmed.Equals("cd..", StringComparison.OrdinalIgnoreCase) ||
                 trimmed.Equals("cd\\", StringComparison.OrdinalIgnoreCase) ||
@@ -493,19 +494,91 @@ public static class IntegratedTerminalService
                 trimmed.Equals("popd", StringComparison.OrdinalIgnoreCase) ||
                 Regex.IsMatch(trimmed, @"^[A-Za-z]:\\?$"))
             {
-                return $"{rawCommand}; Write-Output \"[[CWD:$($PWD.Path)]]\"";
+                return $"{trimmed}; Write-Output \"[[CWD:$($PWD.Path)]]\"";
             }
+            return trimmed;
         }
-        else if (kind == TerminalShellKind.GitBash)
+
+        if (kind == TerminalShellKind.Cmd)
+        {
+            return FixAccidentalLeadingSlashOnWindowsCd(trimmed, isPowerShellOrCmd: true);
+        }
+
+        if (kind == TerminalShellKind.GitBash)
         {
             if (trimmed.StartsWith("cd ", StringComparison.Ordinal) ||
                 trimmed.Equals("cd", StringComparison.Ordinal))
             {
-                return $"{rawCommand} && printf '[[CWD:%s]]\\n' \"$PWD\"";
+                var rewritten = RewriteUnixCdForWindowsPath(trimmed, toWsl: false);
+                return $"{rewritten} && printf '[[CWD:%s]]\\n' \"$PWD\"";
+            }
+        }
+        else if (kind == TerminalShellKind.Wsl)
+        {
+            if (trimmed.StartsWith("cd ", StringComparison.Ordinal) ||
+                trimmed.Equals("cd", StringComparison.Ordinal))
+            {
+                var rewritten = RewriteUnixCdForWindowsPath(trimmed, toWsl: true);
+                return $"{rewritten} && printf '[[CWD:%s]]\\n' \"$(wslpath -w \"$PWD\" 2>/dev/null || printf '%s' \"$PWD\")\"";
             }
         }
 
         return rawCommand;
+    }
+
+    private static string FixAccidentalLeadingSlashOnWindowsCd(string trimmed, bool isPowerShellOrCmd)
+    {
+        if (!isPowerShellOrCmd) return trimmed;
+        var match = Regex.Match(trimmed, @"^(cd|sl|Set-Location)\s+[\\/]+([A-Za-z]:.*)$", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            return $"{match.Groups[1].Value} \"{match.Groups[2].Value.Trim('"', '\'')}\"";
+        }
+        return trimmed;
+    }
+
+    private static string RewriteUnixCdForWindowsPath(string trimmed, bool toWsl)
+    {
+        if (trimmed.Equals("cd", StringComparison.Ordinal)) return trimmed;
+        if (trimmed.Contains("&&", StringComparison.Ordinal) ||
+            trimmed.Contains("||", StringComparison.Ordinal) ||
+            trimmed.Contains(';') ||
+            trimmed.Contains('|'))
+        {
+            return trimmed;
+        }
+
+        var arg = trimmed[3..].Trim();
+        var unquoted = arg.Trim('"', '\'');
+        var cleanWinMatch = Regex.Match(unquoted, @"^[\\/]*([A-Za-z]:(?:[\\/].*)?)$");
+        if (!cleanWinMatch.Success) return trimmed;
+
+        var winPath = cleanWinMatch.Groups[1].Value;
+        if (toWsl)
+        {
+            var normalized = winPath.Replace('/', '\\');
+            return $"cd \"$(wslpath -u '{normalized.Replace("'", "'\\''")}')\"";
+        }
+
+        var bashPath = ConvertToGitBashPath(winPath);
+        return $"cd '{bashPath.Replace("'", "'\\''")}'";
+    }
+
+    private static string ConvertToGitBashPath(string rawPath)
+    {
+        var p = rawPath.Trim().Trim('"', '\'');
+        if (p.Length >= 3 && (p[0] == '\\' || p[0] == '/') && char.IsLetter(p[1]) && p[2] == ':')
+        {
+            p = p[1..];
+        }
+        p = p.Replace('\\', '/');
+        if (p.Length >= 2 && char.IsLetter(p[0]) && p[1] == ':')
+        {
+            var drive = char.ToLowerInvariant(p[0]);
+            var rest = p[2..].TrimStart('/');
+            return string.IsNullOrEmpty(rest) ? $"/{drive}/" : $"/{drive}/{rest.TrimEnd('/')}";
+        }
+        return p;
     }
 
     private static void RecordCommandHistory(TerminalTabSession session, string cmd)
