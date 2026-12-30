@@ -3286,37 +3286,95 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         @"(https?://[^\s<>""]+|www\.[^\s<>""]+)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    private sealed record StickyNoteCardSubscription(StickyNoteItem Note, PropertyChangedEventHandler Handler);
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<RichTextBox, StickyNoteCardSubscription> _stickyNoteCardSubscriptions = new();
+
     private void StickyNoteRichBox_Loaded(object sender, RoutedEventArgs e)
     {
         if (sender is RichTextBox rtb && rtb.DataContext is StickyNoteItem note)
         {
-            PopulateStickyNoteDocument(rtb, note);
+            AttachStickyNoteRichBox(rtb, note);
+        }
+    }
+
+    private void StickyNoteRichBox_Unloaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is RichTextBox rtb)
+        {
+            DetachStickyNoteRichBox(rtb);
         }
     }
 
     private void StickyNoteRichBox_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (e.OldValue is StickyNoteItem oldNote && sender is RichTextBox rtbOld)
+        if (sender is not RichTextBox rtb) return;
+
+        if (e.NewValue is StickyNoteItem newNote)
         {
-            if (rtbOld.Tag is PropertyChangedEventHandler oldHandler)
+            AttachStickyNoteRichBox(rtb, newNote);
+        }
+        else
+        {
+            DetachStickyNoteRichBox(rtb);
+        }
+    }
+
+    private void AttachStickyNoteRichBox(RichTextBox rtb, StickyNoteItem note)
+    {
+        if (_stickyNoteCardSubscriptions.TryGetValue(rtb, out var existing))
+        {
+            if (ReferenceEquals(existing.Note, note))
             {
-                oldNote.PropertyChanged -= oldHandler;
+                PopulateStickyNoteDocument(rtb, note);
+                return;
+            }
+            existing.Note.PropertyChanged -= existing.Handler;
+            _stickyNoteCardSubscriptions.Remove(rtb);
+        }
+
+        PropertyChangedEventHandler handler = (_, args) =>
+        {
+            if (args.PropertyName == nameof(StickyNoteItem.Text) ||
+                args.PropertyName == nameof(StickyNoteItem.Runs))
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (ReferenceEquals(rtb.DataContext, note))
+                    {
+                        PopulateStickyNoteDocument(rtb, note);
+                    }
+                });
+            }
+        };
+
+        note.PropertyChanged += handler;
+        _stickyNoteCardSubscriptions.AddOrUpdate(rtb, new StickyNoteCardSubscription(note, handler));
+        PopulateStickyNoteDocument(rtb, note);
+    }
+
+    private void DetachStickyNoteRichBox(RichTextBox rtb)
+    {
+        if (_stickyNoteCardSubscriptions.TryGetValue(rtb, out var existing))
+        {
+            existing.Note.PropertyChanged -= existing.Handler;
+            _stickyNoteCardSubscriptions.Remove(rtb);
+        }
+    }
+
+    private void RefreshStickyNoteCardVisual(StickyNoteItem note)
+    {
+        if (StickyNotesItemsControl.ItemContainerGenerator.ContainerFromItem(note) is DependencyObject container)
+        {
+            var rtb = FindVisualChild<RichTextBox>(container);
+            if (rtb is not null)
+            {
+                AttachStickyNoteRichBox(rtb, note);
+                rtb.InvalidateMeasure();
+                rtb.InvalidateVisual();
+                return;
             }
         }
-        if (sender is RichTextBox rtb && e.NewValue is StickyNoteItem newNote)
-        {
-            PropertyChangedEventHandler handler = (_, args) =>
-            {
-                if (args.PropertyName == nameof(StickyNoteItem.Text) ||
-                    args.PropertyName == nameof(StickyNoteItem.Runs))
-                {
-                    Dispatcher.BeginInvoke(() => PopulateStickyNoteDocument(rtb, newNote));
-                }
-            };
-            rtb.Tag = handler;
-            newNote.PropertyChanged += handler;
-            PopulateStickyNoteDocument(rtb, newNote);
-        }
+        RefreshStickyNotesView();
     }
 
     private void PopulateStickyNoteDocument(RichTextBox rtb, StickyNoteItem note)
@@ -3698,6 +3756,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var (newText, newRuns) = NormalizeAndTrimRuns(rebuilt);
         note.Runs = newRuns;
         note.Text = newText;
+        RefreshStickyNoteCardVisual(note);
         SaveCurrentSessionState();
     }
 
@@ -5084,11 +5143,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             return;
         }
 
-        _editingNoteItem.Runs = runs;
-        _editingNoteItem.Text = text;
+        var savedNote = _editingNoteItem;
+        savedNote.Runs = runs;
+        savedNote.Text = text;
         _editingNoteItem = null;
         EditNoteModalOverlay.Visibility = Visibility.Collapsed;
         WebAreaGrid.Visibility = Visibility.Visible;
+        RefreshStickyNoteCardVisual(savedNote);
         SaveCurrentSessionState();
     }
 

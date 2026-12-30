@@ -1862,6 +1862,7 @@
                                                             <RichTextBox Style="{StaticResource NoteCardRichTextBoxStyle}"
                                                                          MaxHeight="210"
                                                                          Loaded="StickyNoteRichBox_Loaded"
+                                                                         Unloaded="StickyNoteRichBox_Unloaded"
                                                                          DataContextChanged="StickyNoteRichBox_DataContextChanged"
                                                                          PreviewMouseWheel="StickyNoteRichBox_PreviewMouseWheel">
                                                                 <RichTextBox.ContextMenu>
