@@ -58,8 +58,8 @@ dotnet publish OzelTarayici.csproj -c Release -r win-x64 --self-contained true -
 powershell -ExecutionPolicy Bypass -File .\OzelTarayici_Kurulum.ps1
 ```
 
-> **Diğer PC İçin Önemli Kullanım Notları (`v1.0.20`):**
+> **Diğer PC İçin Önemli Kullanım Notları (`v1.0.22`):**
 > * `dotnet` komutu sistem `PATH`'inde tanımlı değilse 2. satırda `dotnet` yerine `%USERPROFILE%\.dotnet\dotnet.exe` kullanın.
 > * **Oturum Atma / Giriş Döngüsü Yaşamamak İçin:** Ayarlar → *Gizlilik Kalkanı* altındaki **"Her Sayfada Site Çerezlerini Sil (Oturumları Kapatır)"** seçeneğinin **kapalı** olduğundan emin olun (aksi halde JLCPCB vb. sitelerde her sayfa yüklenişinde oturum çerezi silinir).
-> * **Sürüm & Hata Takibi:** Güncellemenin doğru yüklendiğini ana sayfa altındaki veya **Ayarlar** çekmecesindeki sürüm rozetinden (`v1.0.20`) doğrulayabilir, sorun yaşarsanız **📋 Logları Gör** veya **📂 Log Klasörü** üzerinden kayıtları inceleyebilirsiniz.
+> * **Sürüm & Hata Takibi:** Güncellemenin doğru yüklendiğini ana sayfa altındaki veya **Ayarlar** çekmecesindeki sürüm rozetinden (`v1.0.22`) doğrulayabilir, sorun yaşarsanız **📋 Logları Gör** veya **📂 Log Klasörü** üzerinden kayıtları inceleyebilirsiniz.
 > * **Google Senkronizasyonu:** İlk açılışta **Ayarlar → Google Senkronizasyonu → ⚙️ → Client Secret** alanına istemci sırrını girip Google hesabınızla giriş yapmanız yeterlidir.
