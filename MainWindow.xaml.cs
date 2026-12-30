@@ -3,15 +3,18 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -36,6 +39,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private readonly ObservableCollection<DownloadRecord> _downloads = new();
     private readonly ObservableCollection<SidebarAppItem> _sidebarApps = new();
     private readonly ObservableCollection<string> _compatibleDomains = new();
+    private readonly ObservableCollection<FinanceTickerItem> _financeTickers = new();
+    private readonly ObservableCollection<RssFeedSource> _rssSources = new();
+    private readonly ObservableCollection<RssArticleItem> _rssArticles = new();
+    private readonly ObservableCollection<RssArticleItem> _filteredRssArticles = new();
+    private readonly ObservableCollection<ClipboardHistoryEntry> _clipboardHistory = new();
     private readonly object _compatibleDomainsSync = new();
     private readonly Stack<SavedTabState> _closedTabs = new();
     private readonly ObservableCollection<TabGroup> _groups = new();
@@ -60,6 +68,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private bool _isDownloadingUpdate;
     private List<LocationSearchResult> _locationSearchResults = new();
     private CancellationTokenSource? _suggestCts;
+    private CancellationTokenSource? _financeSuggestCts;
     private CancellationTokenSource? _findDebounceCts;
     private BrowserTabItem? _activeFindTab;
     private string _lastFindQuery = string.Empty;
@@ -68,6 +77,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private Point _noteDragStartPoint;
     private Point _tabDragStartPoint;
     private Point _groupDragStartPoint;
+    private Point _financeDragStartPoint;
+    private FinanceTickerItem? _financeDragPendingItem;
+    private Point _moduleDragStartPoint;
+    private string? _moduleDragPendingId;
+    private string _ctxTargetModuleId = string.Empty;
+    private sealed record DashboardModuleDrag(string ModuleId);
     private TabGroup? _groupDragCandidate;
     private bool _groupDragStarted;
 
@@ -90,6 +105,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private SavedPasswordItem? _editingPasswordItem;
     private StickyNoteItem? _editingNoteItem;
     private StickyNoteItem? _reminderNoteItem;
+    private StickyNoteItem? _dragPendingNote;
+    private string _noteColorFilterHex = string.Empty;
+    private int _lastDynamicBgHour = -1;
+    private static readonly SolidColorBrush NoteHighlightBrush = CreateFrozenBrush("#77F59E0B");
+    private static readonly SolidColorBrush NoteCheckedBrush = CreateFrozenBrush("#771F2937");
+    private static readonly HttpClient WallpaperHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
+
+    private static SolidColorBrush CreateFrozenBrush(string hex)
+    {
+        var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        b.Freeze();
+        return b;
+    }
     private ReminderItem? _editingReminderItem;
     private string _selectedReminderColorHex = "#00B37E";
     private TabGroup? _editingGroup;
@@ -99,10 +127,17 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private byte[]? _lastQrPngBytes;
     private Task? _sidebarInitTask;
     private Task? _geminiInitTask;
+    private Task? _linkPreviewInitTask;
     private WebViewPrivacyController? _sidebarPrivacyController;
     private WebViewPrivacyController? _geminiPrivacyController;
     private string _currentSidebarAppUrl = string.Empty;
     private string _selectedGroupColorHex = "#00B37E";
+    private string _editingSiteNoteKey = string.Empty;
+    private string _currentLinkPreviewUrl = string.Empty;
+    private string _rssFilterSourceId = string.Empty;
+    private bool _isGlobalMuteActive;
+    private bool _suppressZoomSave;
+    private bool _clipboardListenerRegistered;
 
     private string? _lastDownloadPath;
     private const string HomeSentinelUrl = "about:blank#ozel-home";
@@ -123,6 +158,17 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private bool _suppressUrlTextChanged;
     private bool _forceExit;
 
+    // Entegre Terminal durumu
+    private readonly List<TerminalTabSession> _terminalSessions = [];
+    private List<TerminalShellProfile> _terminalShellProfiles = [];
+    private TerminalTabSession? _activeTerminalSession;
+    private bool _isTerminalMaximized;
+    private double _lastTerminalHeight = 280;
+    private bool _suppressShellComboAutoOpen;
+    private string _terminalTabPrefix = string.Empty;
+    private List<string> _terminalTabMatches = [];
+    private int _terminalTabIndex = -1;
+
     private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private WinForms.NotifyIcon? _trayIcon;
 
@@ -140,6 +186,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         DownloadsItemsControl.ItemsSource = _downloads;
         SidebarAppsItemsControl.ItemsSource = _sidebarApps;
         CompatibleDomainsItemsControl.ItemsSource = _compatibleDomains;
+        FinanceTickersItemsControl.ItemsSource = _financeTickers;
+        RssSourcesItemsControl.ItemsSource = _rssSources;
+        RssArticlesItemsControl.ItemsSource = _filteredRssArticles;
+        ClipboardHistoryItemsControl.ItemsSource = _clipboardHistory;
 
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
@@ -154,7 +204,14 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         RemDatePicker.SelectedDate = DateTime.Today;
         NewNoteRemDatePicker.SelectedDate = DateTime.Today;
+        DataObject.AddPastingHandler(NoteInputBox, NoteRichTextBox_Pasting);
+        DataObject.AddPastingHandler(EditNoteTextBox, NoteRichTextBox_Pasting);
+        ClearNoteRichTextBox(NoteInputBox, NoteInputPlaceholder, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight);
+        ClearNoteRichTextBox(EditNoteTextBox, EditNotePlaceholder, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight);
+        var notesView = CollectionViewSource.GetDefaultView(_notes);
+        notesView.Filter = FilterStickyNote;
         InitializeTrayIcon();
+        InitializeTerminalFeature();
     }
 
     private void InitializeTrayIcon()
@@ -205,15 +262,23 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         SyncCollectionsFromSession();
 
         ChkAdBlock.IsChecked = _sessionData.IsAdBlockEnabled;
+        ChkCookieBannerBlocker.IsChecked = _sessionData.IsCookieBannerBlockerEnabled;
         ChkFingerprint.IsChecked = _sessionData.IsAntiFingerprintEnabled;
         ChkBlockCookies.IsChecked = _sessionData.BlockAllCookies;
         ChkRememberTabs.IsChecked = _sessionData.RememberTabs;
         ChkAutoSleepTabs.IsChecked = _sessionData.AutoSleepInactiveTabs;
         ChkMinimizeToTray.IsChecked = _sessionData.MinimizeToTrayOnClose;
+        ChkShowFinanceTicker.IsChecked = _sessionData.ShowFinanceTicker;
+        ChkShowRssFeed.IsChecked = _sessionData.ShowRssFeed;
         ChkRunOnStartup.IsChecked = _sessionData.RunOnWindowsStartup;
         ApplyTheme(_sessionData.IsDarkTheme);
+        ApplyDashboardBackground();
+        UpdateDashboardWidgetsVisibility();
         UpdateSidebarPinnedState();
         UpdateClockAndReminders();
+        UpdateHomeFooterVersions();
+        _ = RefreshFinanceTickersAsync();
+        _ = RefreshRssFeedsAsync();
 
         _defaultEnv = await CoreWebView2Environment.CreateAsync(
             null,
@@ -287,7 +352,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             RefreshRemindersList();
 
             _notes.Clear();
-            foreach (var n in _sessionData.StickyNotes) _notes.Add(n);
+            foreach (var n in _sessionData.StickyNotes.OrderByDescending(x => x.IsPinned))
+            {
+                _notes.Add(n);
+            }
+            RefreshStickyNotesView();
 
             RefreshFilteredPasswords();
             RefreshFilteredHistory();
@@ -295,18 +364,35 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             foreach (var dl in _sessionData.Downloads.Take(200)) _downloads.Add(dl);
             _sidebarApps.Clear();
             foreach (var app in _sessionData.SidebarApps) _sidebarApps.Add(app);
+            _rssSources.Clear();
+            foreach (var src in _sessionData.RssFeeds) _rssSources.Add(src);
+            if (ScratchpadBox is not null)
+            {
+                ScratchpadBox.Text = _sessionData.ScratchpadText ?? string.Empty;
+            }
+            if (AccentHexBox is not null)
+            {
+                AccentHexBox.Text = _sessionData.AccentColorHex ?? string.Empty;
+            }
+            UpdateSiteZoomResetButton();
             RefreshCompatibleDomainsUi();
             WeatherLocationText.Text = $"📍 {_sessionData.Location.DisplayName}";
 
             ChkAdBlock.IsChecked = _sessionData.IsAdBlockEnabled;
+            ChkCookieBannerBlocker.IsChecked = _sessionData.IsCookieBannerBlockerEnabled;
             ChkFingerprint.IsChecked = _sessionData.IsAntiFingerprintEnabled;
             ChkBlockCookies.IsChecked = _sessionData.BlockAllCookies;
             ChkRememberTabs.IsChecked = _sessionData.RememberTabs;
             ChkAutoSleepTabs.IsChecked = _sessionData.AutoSleepInactiveTabs;
             ChkMinimizeToTray.IsChecked = _sessionData.MinimizeToTrayOnClose;
+            if (ChkShowFinanceTicker is not null) ChkShowFinanceTicker.IsChecked = _sessionData.ShowFinanceTicker;
+            if (ChkShowRssFeed is not null) ChkShowRssFeed.IsChecked = _sessionData.ShowRssFeed;
             ChkRunOnStartup.IsChecked = _sessionData.RunOnWindowsStartup;
+            UpdateDashboardWidgetsVisibility();
             UpdateSidebarPinnedState();
             UpdateGoogleSyncUi();
+            ApplyDashboardBackground();
+            ReflowDashboardModules();
         }
         finally
         {
@@ -366,6 +452,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         UpdatePrayerCountdown(now);
         CheckDueReminders(now);
         if (now.Second == 0) CheckAutoSleepTabs(now);
+        if (_sessionData.DashboardBgMode == "dynamic_time" && now.Hour != _lastDynamicBgHour)
+        {
+            ApplyDashboardBackground();
+        }
 
         if (now.Date != _lastWeatherRefreshDate || (now - _lastWeatherRefreshAt).TotalMinutes >= 60)
         {
@@ -397,46 +487,53 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         if (_todayPrayerTimes is null) return;
 
-        var slots = new (string Name, string Time, Border Chip)[]
+        var rawSlots = new (string Name, string DativeName, string ActiveLabel, string Time, Border Chip, TextBlock ActiveTag)[]
         {
-            ("İmsak", _todayPrayerTimes.Imsak, ChipImsak),
-            ("Güneş", _todayPrayerTimes.Gunesh, ChipGunes),
-            ("Öğle", _todayPrayerTimes.Ogle, ChipOgle),
-            ("İkindi", _todayPrayerTimes.Ikindi, ChipIkindi),
-            ("Akşam", _todayPrayerTimes.Aksam, ChipAksam),
-            ("Yatsı", _todayPrayerTimes.Yatsi, ChipYatsi)
+            ("İmsak",  "İmsak'a",  "İmsak / Sabah Vakti",     _todayPrayerTimes.Imsak,  ChipImsak,  ChipImsakActiveTag),
+            ("Güneş",  "Güneş'e",  "Güneş Sonrası (Kuşluk)",  _todayPrayerTimes.Gunesh, ChipGunes,  ChipGunesActiveTag),
+            ("Öğle",   "Öğle'ye",  "Öğle Vakti",              _todayPrayerTimes.Ogle,   ChipOgle,   ChipOgleActiveTag),
+            ("İkindi", "İkindi'ye","İkindi Vakti",            _todayPrayerTimes.Ikindi, ChipIkindi, ChipIkindiActiveTag),
+            ("Akşam",  "Akşam'a",  "Akşam Vakti",             _todayPrayerTimes.Aksam,  ChipAksam,  ChipAksamActiveTag),
+            ("Yatsı",  "Yatsı'ya", "Yatsı Vakti",             _todayPrayerTimes.Yatsi,  ChipYatsi,  ChipYatsiActiveTag)
         };
 
         var defaultChipBg = (Brush)Resources["SurfaceBgBrush"];
         var defaultChipBorder = (Brush)Resources["BorderBrushSubtle"];
         var defaultText = (Brush)Resources["TextPrimaryBrush"];
         var activeBg = (Brush)Resources["AccentBrush"];
+        var activeColor = activeBg is SolidColorBrush scb ? scb.Color : Colors.MediumSeaGreen;
 
-        foreach (var (_, _, chip) in slots)
+        foreach (var (_, _, _, _, chip, tag) in rawSlots)
         {
             chip.Background = defaultChipBg;
             chip.BorderBrush = defaultChipBorder;
+            chip.BorderThickness = new Thickness(1);
+            chip.Opacity = 1.0;
+            chip.Effect = null;
             TextBlock.SetForeground(chip, defaultText);
+            tag.Visibility = Visibility.Collapsed;
         }
 
-        foreach (var (name, timeStr, chip) in slots)
+        var parsedSlots = new List<(string Name, string DativeName, string ActiveLabel, string TimeStr, DateTime Target, Border Chip, TextBlock ActiveTag)>();
+        foreach (var slot in rawSlots)
         {
-            if (!TimeSpan.TryParse(timeStr, out var ts)) continue;
+            if (!TimeSpan.TryParse(slot.Time, out var ts)) continue;
             var target = now.Date.Add(ts);
-            var diff = target - now;
+            parsedSlots.Add((slot.Name, slot.DativeName, slot.ActiveLabel, slot.Time, target, slot.Chip, slot.ActiveTag));
 
+            var diff = target - now;
             if (diff.TotalSeconds >= -5 && diff.TotalSeconds <= 5)
             {
-                var key = $"{now:yyyyMMdd}-{name}";
+                var key = $"{now:yyyyMMdd}-{slot.Name}";
                 if (_lastNotifiedPrayer != key)
                 {
                     _lastNotifiedPrayer = key;
-                    PrayerToastTitle.Text = $"{name} Vakti Girdi";
-                    PrayerToastDesc.Text = $"{_sessionData.Location.DisplayName} için vakit ({timeStr})";
+                    PrayerToastTitle.Text = $"{slot.Name} Vakti Girdi";
+                    PrayerToastDesc.Text = $"{_sessionData.Location.DisplayName} için vakit ({slot.Time})";
                     PrayerToast.Visibility = Visibility.Visible;
 
                     var prayerAlert = new ReminderAlertWindow(
-                        $"🕌 {name} Vakti Girdi — {_sessionData.Location.DisplayName} ({timeStr})",
+                        $"🕌 {slot.Name} Vakti Girdi — {_sessionData.Location.DisplayName} ({slot.Time})",
                         now,
                         null,
                         null);
@@ -445,18 +542,75 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                     prayerAlert.Show();
                 }
             }
-
-            if (diff.TotalSeconds > 0)
-            {
-                chip.Background = activeBg;
-                chip.BorderBrush = activeBg;
-                TextBlock.SetForeground(chip, Brushes.White);
-                NextPrayerCountdownText.Text = $"{name}: {diff.Hours:D2}:{diff.Minutes:D2}:{diff.Seconds:D2}";
-                return;
-            }
         }
 
-        NextPrayerCountdownText.Text = "Yarın İmsak";
+        if (parsedSlots.Count == 0)
+        {
+            CurrentPrayerNameText.Text = "--";
+            CurrentPrayerRangeText.Text = string.Empty;
+            NextPrayerCountdownText.Text = "--:-- kaldı";
+            return;
+        }
+
+        var nextIndex = parsedSlots.FindIndex(s => s.Target > now);
+        int currentIndex;
+        DateTime nextTarget;
+        int nextSlotIndex;
+        string rangeText;
+
+        if (nextIndex == 0)
+        {
+            // Gece yarısı ile İmsak arası: hala Yatsı vakti içerisindeyiz
+            currentIndex = parsedSlots.Count - 1;
+            nextSlotIndex = 0;
+            nextTarget = parsedSlots[0].Target;
+            rangeText = $"{parsedSlots[currentIndex].TimeStr} – {parsedSlots[0].TimeStr}";
+        }
+        else if (nextIndex > 0)
+        {
+            currentIndex = nextIndex - 1;
+            nextSlotIndex = nextIndex;
+            nextTarget = parsedSlots[nextIndex].Target;
+            rangeText = $"{parsedSlots[currentIndex].TimeStr} – {parsedSlots[nextSlotIndex].TimeStr}";
+
+            for (int i = 0; i < currentIndex; i++)
+                parsedSlots[i].Chip.Opacity = 0.72;
+        }
+        else
+        {
+            // Yatsı sonrası: günün son vakti olan Yatsı içerisindeyiz, sonraki vakit yarın İmsak
+            currentIndex = parsedSlots.Count - 1;
+            nextSlotIndex = 0;
+            nextTarget = parsedSlots[0].Target.AddDays(1);
+            rangeText = $"{parsedSlots[currentIndex].TimeStr} – {parsedSlots[0].TimeStr}";
+
+            for (int i = 0; i < currentIndex; i++)
+                parsedSlots[i].Chip.Opacity = 0.72;
+        }
+
+        var currentSlot = parsedSlots[currentIndex];
+        var nextSlot = parsedSlots[nextSlotIndex];
+
+        currentSlot.Chip.Background = activeBg;
+        currentSlot.Chip.BorderBrush = activeBg;
+        currentSlot.Chip.BorderThickness = new Thickness(2);
+        currentSlot.Chip.Opacity = 1.0;
+        currentSlot.Chip.Effect = new System.Windows.Media.Effects.DropShadowEffect
+        {
+            Color = activeColor,
+            BlurRadius = 14,
+            ShadowDepth = 0,
+            Opacity = 0.55
+        };
+        TextBlock.SetForeground(currentSlot.Chip, Brushes.White);
+        currentSlot.ActiveTag.Visibility = Visibility.Visible;
+
+        CurrentPrayerNameText.Text = currentSlot.ActiveLabel;
+        CurrentPrayerRangeText.Text = rangeText;
+
+        var remaining = nextTarget - now;
+        if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
+        NextPrayerCountdownText.Text = $"{nextSlot.DativeName} {(int)remaining.TotalHours:D2}:{remaining.Minutes:D2}:{remaining.Seconds:D2}";
     }
 
     private void CheckDueReminders(DateTime now)
@@ -623,6 +777,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             PrayerYatsiText.Text = _todayPrayerTimes.Yatsi;
             UpdatePrayerCountdown(DateTime.Now);
         }
+        else
+        {
+            CurrentPrayerNameText.Text = "Alınamadı";
+            CurrentPrayerRangeText.Text = string.Empty;
+        }
     }
 
     private void ApplyWeatherCardStyle(string description, string icon)
@@ -709,6 +868,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         var webView = new WebView2 { Visibility = Visibility.Collapsed };
         tab.WebView = webView;
+        Grid.SetRow(webView, 1);
         Grid.SetColumn(webView, 0);
         WebAreaGrid.Children.Add(webView);
         _tabs.Add(tab);
@@ -773,6 +933,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         var webView = new WebView2 { Visibility = Visibility.Collapsed };
         tab.WebView = webView;
+        Grid.SetRow(webView, 1);
         Grid.SetColumn(webView, 0);
         WebAreaGrid.Children.Add(webView);
         _tabs.Add(tab);
@@ -946,7 +1107,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             () => ChkFingerprint.IsChecked == true,
             IsUrlCompatible,
             isIncognito: tab.IsIncognito,
-            initialUrl: tab.IsHome ? null : NormalizeUrl(tab.Url));
+            initialUrl: tab.IsHome ? null : NormalizeUrl(tab.Url),
+            isCookieBannerBlockerEnabled: () => ChkCookieBannerBlocker.IsChecked == true,
+            onRequestBlocked: blockedUrl => Dispatcher.BeginInvoke(() =>
+            {
+                tab.RecordBlockedHost(blockedUrl);
+                if (tab == _activeTab) UpdateSiteShieldAndExternalButtons();
+            }));
 
         if (tab == _activeTab) ApplyProfileTrackingPrevention(core, tab.Url);
 
@@ -989,8 +1156,14 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             }
 
             var isPdf = WebViewPrivacyService.IsPdfUrl(lastNavigatingUri);
+            var isNewPage = !navArgs.IsRedirected;
             Dispatcher.BeginInvoke(() =>
             {
+                if (isNewPage)
+                {
+                    tab.ResetBlockedStats();
+                    if (tab == _activeTab) UpdateSiteShieldAndExternalButtons();
+                }
                 tab.IsPdfDocument = isPdf;
                 if (tab == _activeFindTab)
                 {
@@ -1087,6 +1260,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                     {
                         RecordHistory(tab.Title, tab.Url);
                     }
+                    ApplySavedSiteZoom(tab);
                 }
                 if (tab == _activeTab)
                 {
@@ -1235,6 +1409,24 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         };
 
         core.IsMutedChanged += (_, _) => Dispatcher.BeginInvoke(() => tab.IsMuted = core.IsMuted);
+
+        if (_isGlobalMuteActive)
+        {
+            core.IsMuted = true;
+            tab.IsMuted = true;
+        }
+
+        webView.ZoomFactorChanged += (_, _) =>
+        {
+            if (_suppressZoomSave || tab.IsHome || tab.IsIncognito) return;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (tab.WebView is not null && !tab.IsHome)
+                {
+                    PersistSiteZoomForTab(tab, tab.WebView.ZoomFactor);
+                }
+            });
+        };
 
         core.ContextMenuRequested += (_, args) => AttachRichContextMenu(core, args);
 
@@ -1402,6 +1594,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         try
         {
+            if (_splitTab == tab && _activeTab is not null && _activeTab != tab && !_activeTab.IsHome)
+            {
+                _splitTab = _activeTab;
+            }
             if (_activeTab != tab)
             {
                 StopActiveFindSession(hideFindBar: true);
@@ -1450,6 +1646,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         tab.IsSleeping = false;
         var webView = new WebView2 { Visibility = Visibility.Collapsed };
         tab.WebView = webView;
+        Grid.SetRow(webView, 1);
         Grid.SetColumn(webView, 0);
         WebAreaGrid.Children.Add(webView);
         await InitializeWebViewForTabAsync(tab);
@@ -1506,6 +1703,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             IncognitoHomeOverlay.Visibility = Visibility.Collapsed;
             if (_activeTab.WebView is not null)
             {
+                Grid.SetRow(_activeTab.WebView, 1);
                 Grid.SetColumn(_activeTab.WebView, 0);
                 _activeTab.WebView.Visibility = Visibility.Visible;
             }
@@ -1520,6 +1718,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 _splitTab.Title = "Google";
                 _splitTab.WebView.CoreWebView2?.Navigate("https://www.google.com");
             }
+            Grid.SetRow(_splitTab.WebView, 1);
             Grid.SetColumn(_splitTab.WebView, 2);
             _splitTab.WebView.Visibility = Visibility.Visible;
             if (SplitColumn.Width.Value == 0)
@@ -1527,11 +1726,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 SplitColumn.Width = new GridLength(1, GridUnitType.Star);
             }
             SplitDivider.Visibility = Visibility.Visible;
+            SplitHeaderLeft.Visibility = Visibility.Visible;
+            SplitHeaderRight.Visibility = Visibility.Visible;
+            SplitLeftTitleText.Text = $"Sol: {_activeTab.Title}";
+            SplitRightTitleText.Text = $"Sağ: {_splitTab.Title}";
+            BtnSplitScreen.ToolTip = "Bölünmüş Ekran Açık (Kapatmak için tıklayın)";
         }
         else
         {
             SplitColumn.Width = new GridLength(0);
             SplitDivider.Visibility = Visibility.Collapsed;
+            SplitHeaderLeft.Visibility = Visibility.Collapsed;
+            SplitHeaderRight.Visibility = Visibility.Collapsed;
+            BtnSplitScreen.ToolTip = "Bölünmüş Ekran (Yan Yana 2 Sekme)";
         }
         WebAreaGrid.UpdateLayout();
     }
@@ -1600,9 +1807,101 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         if (_activeTab?.WebView is not null)
         {
-            _activeTab.WebView.ZoomFactor = 1.0;
+            SetActiveTabZoom(1.0);
+        }
+        else
+        {
+            UpdateZoomBadge();
+        }
+    }
+
+    private void SetActiveTabZoom(double targetZoom, bool persist = true)
+    {
+        if (_activeTab?.WebView is null) return;
+        var clamped = Math.Round(Math.Clamp(targetZoom, 0.3, 3.0), 2);
+        _suppressZoomSave = true;
+        try
+        {
+            _activeTab.WebView.ZoomFactor = clamped;
+        }
+        finally
+        {
+            _suppressZoomSave = false;
+        }
+        if (persist && !_activeTab.IsIncognito && !_activeTab.IsHome)
+        {
+            PersistSiteZoomForTab(_activeTab, clamped);
         }
         UpdateZoomBadge();
+    }
+
+    private void PersistSiteZoomForTab(BrowserTabItem tab, double zoom)
+    {
+        var siteKey = WebViewPrivacyService.NormalizeSiteKey(tab.Url);
+        if (string.IsNullOrEmpty(siteKey)) return;
+
+        var rounded = Math.Round(Math.Clamp(zoom, 0.3, 3.0), 2);
+        if (Math.Abs(rounded - 1.0) < 0.01)
+        {
+            if (_sessionData.SiteZoomLevels.Remove(siteKey))
+            {
+                UpdateSiteZoomResetButton();
+                if (!_isInitializingSession) SaveCurrentSessionState();
+            }
+        }
+        else
+        {
+            if (!_sessionData.SiteZoomLevels.TryGetValue(siteKey, out var existing) || Math.Abs(existing - rounded) >= 0.01)
+            {
+                _sessionData.SiteZoomLevels[siteKey] = rounded;
+                UpdateSiteZoomResetButton();
+                if (!_isInitializingSession) SaveCurrentSessionState();
+            }
+        }
+        if (tab == _activeTab) UpdateZoomBadge();
+    }
+
+    private void ApplySavedSiteZoom(BrowserTabItem tab)
+    {
+        if (tab.WebView is null || tab.IsHome || tab.IsIncognito) return;
+        var siteKey = WebViewPrivacyService.NormalizeSiteKey(tab.Url);
+        var desiredZoom = !string.IsNullOrEmpty(siteKey) && _sessionData.SiteZoomLevels.TryGetValue(siteKey, out var saved)
+            ? Math.Clamp(saved, 0.3, 3.0)
+            : 1.0;
+
+        if (Math.Abs(tab.WebView.ZoomFactor - desiredZoom) < 0.01) return;
+        _suppressZoomSave = true;
+        try
+        {
+            tab.WebView.ZoomFactor = desiredZoom;
+        }
+        finally
+        {
+            _suppressZoomSave = false;
+        }
+        if (tab == _activeTab) UpdateZoomBadge();
+    }
+
+    private void UpdateSiteZoomResetButton()
+    {
+        if (BtnResetAllSiteZooms is null) return;
+        BtnResetAllSiteZooms.Content = $"🔍 Site Zoom Hafızasını Sıfırla ({_sessionData.SiteZoomLevels.Count})";
+    }
+
+    private void BtnResetAllSiteZooms_Click(object sender, RoutedEventArgs e)
+    {
+        _sessionData.SiteZoomLevels.Clear();
+        foreach (var t in _tabs)
+        {
+            if (t.WebView is not null && !t.IsHome)
+            {
+                _suppressZoomSave = true;
+                try { t.WebView.ZoomFactor = 1.0; } finally { _suppressZoomSave = false; }
+            }
+        }
+        UpdateZoomBadge();
+        UpdateSiteZoomResetButton();
+        SaveCurrentSessionState();
     }
 
     private async void CloseTab(BrowserTabItem tab)
@@ -1663,6 +1962,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private void NavigateActiveTab(string input)
     {
         SuggestionsPopup.IsOpen = false;
+        FinanceSuggestionsPopup.IsOpen = false;
         if (_activeTab is null) return;
         var trimmed = input.Trim();
         if (string.IsNullOrEmpty(trimmed)) return;
@@ -1767,7 +2067,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Resources["BorderBrushSubtle"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2E2E36"));
             Resources["TextPrimaryBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F4F4F5"));
             Resources["TextSecondaryBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#A1A1AA"));
-            Resources["AccentBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#00B37E"));
+            Resources["AccentBrush"] = ResolveAccentBrush(isDark);
             Resources["ClockDisplayBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#050608"));
             Resources["ClockLedBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#00FFAA"));
             Resources["ClockLedColor"] = (Color)ColorConverter.ConvertFromString("#00FFAA");
@@ -1781,25 +2081,95 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Resources["BorderBrushSubtle"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1"));
             Resources["TextPrimaryBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0F172A"));
             Resources["TextSecondaryBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#64748B"));
-            Resources["AccentBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0284C7"));
+            Resources["AccentBrush"] = ResolveAccentBrush(isDark);
             Resources["ClockDisplayBgBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0F172A"));
             Resources["ClockLedBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#38BDF8"));
             Resources["ClockLedColor"] = (Color)ColorConverter.ConvertFromString("#38BDF8");
         }
         UpdatePrayerCountdown(DateTime.Now);
+        ApplyDashboardBackground();
     }
+
+    private SolidColorBrush ResolveAccentBrush(bool isDark)
+    {
+        var fallback = isDark ? "#00B37E" : "#0284C7";
+        var raw = string.IsNullOrWhiteSpace(_sessionData.AccentColorHex) ? fallback : _sessionData.AccentColorHex.Trim();
+        try
+        {
+            return new SolidColorBrush((Color)ColorConverter.ConvertFromString(raw));
+        }
+        catch
+        {
+            return new SolidColorBrush((Color)ColorConverter.ConvertFromString(fallback));
+        }
+    }
+
+    private void BtnPickAccentColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string hex) return;
+        _sessionData.AccentColorHex = hex;
+        if (AccentHexBox is not null) AccentHexBox.Text = hex;
+        ApplyTheme(_sessionData.IsDarkTheme);
+        SaveCurrentSessionState();
+    }
+
+    private void BtnApplyCustomAccentColor_Click(object sender, RoutedEventArgs e)
+    {
+        var raw = AccentHexBox.Text.Trim();
+        if (string.IsNullOrEmpty(raw))
+        {
+            BtnResetAccentColor_Click(sender, e);
+            return;
+        }
+        if (!raw.StartsWith('#')) raw = "#" + raw;
+        try
+        {
+            _ = (Color)ColorConverter.ConvertFromString(raw);
+        }
+        catch
+        {
+            MessageBox.Show("Geçerli bir hex renk kodu girin (örn: #8B5CF6).", "Vurgu Rengi", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        _sessionData.AccentColorHex = raw;
+        ApplyTheme(_sessionData.IsDarkTheme);
+        SaveCurrentSessionState();
+    }
+
+    private void BtnResetAccentColor_Click(object sender, RoutedEventArgs e)
+    {
+        _sessionData.AccentColorHex = string.Empty;
+        if (AccentHexBox is not null) AccentHexBox.Clear();
+        ApplyTheme(_sessionData.IsDarkTheme);
+        SaveCurrentSessionState();
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool AddClipboardFormatListener(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
 
     private void MainWindow_SourceInitialized(object? sender, EventArgs e)
     {
         var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
         System.Windows.Interop.HwndSource.FromHwnd(handle)?.AddHook(MainWindow_WndProc);
+        _clipboardListenerRegistered = AddClipboardFormatListener(handle);
+        CaptureClipboardText();
     }
 
     private IntPtr MainWindow_WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        const int WM_CLIPBOARDUPDATE = 0x031D;
         const int WM_APPCOMMAND = 0x0319;
         const int APPCOMMAND_BROWSER_BACKWARD = 1;
         const int APPCOMMAND_BROWSER_FORWARD = 2;
+
+        if (msg == WM_CLIPBOARDUPDATE)
+        {
+            Dispatcher.BeginInvoke(CaptureClipboardText);
+            return IntPtr.Zero;
+        }
 
         if (msg != WM_APPCOMMAND) return IntPtr.Zero;
 
@@ -1809,6 +2179,32 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         handled = true;
         TriggerMouseNavigation(goBack: cmd == APPCOMMAND_BROWSER_BACKWARD);
         return new IntPtr(1);
+    }
+
+    private void CaptureClipboardText()
+    {
+        try
+        {
+            if (!Clipboard.ContainsText()) return;
+            var text = Clipboard.GetText();
+            if (string.IsNullOrWhiteSpace(text) || text.Length > 20000) return;
+
+            var existing = _clipboardHistory.FirstOrDefault(x => string.Equals(x.Text, text, StringComparison.Ordinal));
+            if (existing is not null)
+            {
+                _clipboardHistory.Remove(existing);
+            }
+            _clipboardHistory.Insert(0, new ClipboardHistoryEntry
+            {
+                Text = text,
+                CopiedAtText = DateTime.Now.ToString("HH:mm:ss")
+            });
+            while (_clipboardHistory.Count > 30)
+            {
+                _clipboardHistory.RemoveAt(_clipboardHistory.Count - 1);
+            }
+        }
+        catch { }
     }
 
     /// <summary>
@@ -2574,10 +2970,63 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         SaveCurrentSessionState();
     }
 
-    private void NoteInputBox_KeyDown(object sender, KeyEventArgs e)
+    private void NoteInputBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
+        var shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+        var alt = (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt;
+
+        if (HandleNoteFormatShortcut(NoteInputBox, e, ctrl, shift, alt, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight))
+        {
+            return;
+        }
+
+        if ((e.Key == Key.Enter || e.Key == Key.Return) && shift)
+        {
+            if (HandleChecklistEnter(NoteInputBox))
+            {
+                UpdateNotePlaceholder(NoteInputBox, NoteInputPlaceholder);
+                e.Handled = true;
+            }
+            return;
+        }
+
+        if ((e.Key == Key.Enter || e.Key == Key.Return) && !shift)
+        {
+            AddStickyNote();
+            e.Handled = true;
+        }
+    }
+
+    private void NewNoteRemTimeBox_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter) AddStickyNote();
     }
+
+    private void NoteInputBox_SelectionChanged(object sender, RoutedEventArgs e)
+    {
+        UpdateNoteFormatButtons(NoteInputBox, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight);
+    }
+
+    private void NoteInputBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateNotePlaceholder(NoteInputBox, NoteInputPlaceholder);
+    }
+
+    private void BtnNewNoteBold_Click(object sender, RoutedEventArgs e)
+        => ToggleNoteFormat(NoteInputBox, NoteFormatKind.Bold, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight);
+
+    private void BtnNewNoteItalic_Click(object sender, RoutedEventArgs e)
+        => ToggleNoteFormat(NoteInputBox, NoteFormatKind.Italic, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight);
+
+    private void BtnNewNoteUnderline_Click(object sender, RoutedEventArgs e)
+        => ToggleNoteFormat(NoteInputBox, NoteFormatKind.Underline, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight);
+
+    private void BtnNewNoteHighlight_Click(object sender, RoutedEventArgs e)
+        => ToggleNoteFormat(NoteInputBox, NoteFormatKind.Highlight, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight);
+
+    private void BtnNewNoteChecklist_Click(object sender, RoutedEventArgs e)
+        => ToggleChecklistOnCurrentParagraph(NoteInputBox, NoteInputPlaceholder);
 
     private void BtnAddNote_Click(object sender, RoutedEventArgs e) => AddStickyNote();
 
@@ -2616,7 +3065,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void AddStickyNote()
     {
-        var text = NoteInputBox.Text.Trim();
+        var (text, runs) = ExtractNoteContent(NoteInputBox.Document);
         if (string.IsNullOrEmpty(text)) return;
 
         DateTime? reminderDue = null;
@@ -2641,16 +3090,121 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         string[] palette = ["#FEF08A", "#BBF7D0", "#BAE6FD", "#FBCFE8", "#DDD6FE"];
         var color = palette[_notes.Count % palette.Length];
-        _notes.Insert(0, new StickyNoteItem
+        InsertNoteRespectingPin(new StickyNoteItem
         {
             Text = text,
+            Runs = runs,
             ColorHex = color,
             ReminderDueTime = reminderDue
         });
-        NoteInputBox.Clear();
+        ClearNoteRichTextBox(NoteInputBox, NoteInputPlaceholder, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight);
         ChkNewNoteAlarm.IsChecked = false;
         NewNoteRemTimeBox.Clear();
         SaveCurrentSessionState();
+    }
+
+    private void AddStickyNoteFromWeb(string? snippetOrTitle, string? sourceUrl, bool boldFirstLine)
+    {
+        var cleanText = (snippetOrTitle ?? string.Empty).Trim();
+        var cleanUrl = (sourceUrl ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(cleanText) && string.IsNullOrEmpty(cleanUrl)) return;
+
+        var runs = new List<StickyNoteRun>();
+        if (!string.IsNullOrEmpty(cleanText))
+        {
+            runs.Add(new StickyNoteRun { Text = cleanText, IsBold = boldFirstLine });
+        }
+        if (IsHttpOrHttpsUrl(cleanUrl))
+        {
+            if (runs.Count > 0)
+            {
+                runs.Add(new StickyNoteRun { Text = boldFirstLine ? "\n" : "\n\n" });
+            }
+            runs.Add(new StickyNoteRun { Text = cleanUrl });
+        }
+
+        var (plainText, normalizedRuns) = NormalizeAndTrimRuns(runs);
+        if (string.IsNullOrEmpty(plainText)) return;
+
+        string[] palette = ["#FEF08A", "#BBF7D0", "#BAE6FD", "#FBCFE8", "#DDD6FE"];
+        InsertNoteRespectingPin(new StickyNoteItem
+        {
+            Text = plainText,
+            Runs = normalizedRuns,
+            ColorHex = palette[_notes.Count % palette.Length]
+        });
+        SaveCurrentSessionState();
+    }
+
+    private void InsertNoteRespectingPin(StickyNoteItem note)
+    {
+        int insertIndex = note.IsPinned ? 0 : _notes.Count(n => n.IsPinned);
+        _notes.Insert(insertIndex, note);
+        RefreshStickyNotesView();
+    }
+
+    private void BtnPinNote_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not StickyNoteItem note) return;
+        note.IsPinned = !note.IsPinned;
+        var currentIdx = _notes.IndexOf(note);
+        if (currentIdx >= 0)
+        {
+            int targetIdx = note.IsPinned
+                ? 0
+                : Math.Max(0, _notes.Count(n => n.IsPinned));
+            if (targetIdx > currentIdx) targetIdx = Math.Max(0, targetIdx - 1);
+            if (targetIdx != currentIdx && targetIdx < _notes.Count)
+            {
+                _notes.Move(currentIdx, targetIdx);
+            }
+        }
+        RefreshStickyNotesView();
+        SaveCurrentSessionState();
+    }
+
+    private void NoteSearchBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshStickyNotesView();
+
+    private void BtnNoteFilterColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string hex) return;
+        _noteColorFilterHex = string.Equals(_noteColorFilterHex, hex, StringComparison.OrdinalIgnoreCase)
+            ? string.Empty
+            : hex;
+
+        if (BtnFilterNoteAll is not null)
+        {
+            var isAll = string.IsNullOrEmpty(_noteColorFilterHex);
+            BtnFilterNoteAll.Background = isAll
+                ? (Brush)Resources["AccentBrush"]
+                : (Brush)Resources["AppBgBrush"];
+            BtnFilterNoteAll.Foreground = isAll
+                ? Brushes.White
+                : (Brush)Resources["TextPrimaryBrush"];
+        }
+        RefreshStickyNotesView();
+    }
+
+    private bool FilterStickyNote(object obj)
+    {
+        if (obj is not StickyNoteItem note) return false;
+        if (!string.IsNullOrEmpty(_noteColorFilterHex) &&
+            !string.Equals(note.ColorHex, _noteColorFilterHex, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        var query = NoteSearchBox?.Text?.Trim() ?? string.Empty;
+        if (!string.IsNullOrEmpty(query) &&
+            !(note.Text ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        return true;
+    }
+
+    private void RefreshStickyNotesView()
+    {
+        CollectionViewSource.GetDefaultView(_notes)?.Refresh();
     }
 
     private void BtnNoteColor_Click(object sender, RoutedEventArgs e)
@@ -2658,6 +3212,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (sender is Button btn && btn.Tag is string colorHex && btn.DataContext is StickyNoteItem note)
         {
             note.ColorHex = colorHex;
+            RefreshStickyNotesView();
             SaveCurrentSessionState();
         }
     }
@@ -2666,83 +3221,711 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         @"(https?://[^\s<>""]+|www\.[^\s<>""]+)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    private void StickyNoteTextBlock_Loaded(object sender, RoutedEventArgs e)
+    private void StickyNoteRichBox_Loaded(object sender, RoutedEventArgs e)
     {
-        if (sender is TextBlock tb && tb.DataContext is StickyNoteItem note)
+        if (sender is RichTextBox rtb && rtb.DataContext is StickyNoteItem note)
         {
-            PopulateStickyNoteInlines(tb, note);
+            PopulateStickyNoteDocument(rtb, note);
         }
     }
 
-    private void StickyNoteTextBlock_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    private void StickyNoteRichBox_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (e.OldValue is StickyNoteItem oldNote && sender is TextBlock tbOld)
+        if (e.OldValue is StickyNoteItem oldNote && sender is RichTextBox rtbOld)
         {
-            if (tbOld.Tag is PropertyChangedEventHandler oldHandler)
+            if (rtbOld.Tag is PropertyChangedEventHandler oldHandler)
             {
                 oldNote.PropertyChanged -= oldHandler;
             }
         }
-        if (sender is TextBlock tb && e.NewValue is StickyNoteItem newNote)
+        if (sender is RichTextBox rtb && e.NewValue is StickyNoteItem newNote)
         {
             PropertyChangedEventHandler handler = (_, args) =>
             {
-                if (args.PropertyName == nameof(StickyNoteItem.Text))
+                if (args.PropertyName == nameof(StickyNoteItem.Text) ||
+                    args.PropertyName == nameof(StickyNoteItem.Runs))
                 {
-                    Dispatcher.BeginInvoke(() => PopulateStickyNoteInlines(tb, newNote));
+                    Dispatcher.BeginInvoke(() => PopulateStickyNoteDocument(rtb, newNote));
                 }
             };
-            tb.Tag = handler;
+            rtb.Tag = handler;
             newNote.PropertyChanged += handler;
-            PopulateStickyNoteInlines(tb, newNote);
+            PopulateStickyNoteDocument(rtb, newNote);
         }
     }
 
-    private void PopulateStickyNoteInlines(TextBlock tb, StickyNoteItem note)
+    private void PopulateStickyNoteDocument(RichTextBox rtb, StickyNoteItem note)
     {
-        tb.Inlines.Clear();
-        var text = note.Text ?? string.Empty;
-        if (string.IsNullOrEmpty(text)) return;
+        BuildNoteDocument(rtb.Document, note, enableInteractiveFeatures: true, hostRichTextBox: rtb);
+    }
 
-        int lastIndex = 0;
-        foreach (Match match in NoteUrlRegex.Matches(text))
+    private void StickyNoteRichBox_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is not RichTextBox rtb) return;
+        var sv = FindVisualChild<ScrollViewer>(rtb);
+        if (sv is null || sv.ScrollableHeight <= 0 ||
+            (e.Delta > 0 && sv.VerticalOffset <= 0) ||
+            (e.Delta < 0 && sv.VerticalOffset >= sv.ScrollableHeight))
         {
-            if (match.Index > lastIndex)
+            e.Handled = true;
+            var args = new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
             {
-                tb.Inlines.Add(new Run(text[lastIndex..match.Index]));
+                RoutedEvent = UIElement.MouseWheelEvent,
+                Source = sender
+            };
+            (VisualTreeHelper.GetParent(rtb) as UIElement)?.RaiseEvent(args);
+        }
+    }
+
+    private void BtnCopyFullNote_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem mi &&
+            (mi.Tag as StickyNoteItem ?? mi.DataContext as StickyNoteItem) is { } note &&
+            !string.IsNullOrEmpty(note.Text))
+        {
+            Clipboard.SetText(note.Text);
+        }
+    }
+
+    private enum NoteFormatKind
+    {
+        Bold,
+        Italic,
+        Underline,
+        Highlight
+    }
+
+    private static bool IsRichTextEmpty(RichTextBox rtb)
+    {
+        var doc = rtb.Document;
+        if (doc.Blocks.Count > 1) return false;
+        if (doc.Blocks.FirstBlock is Paragraph p && p.Inlines.OfType<LineBreak>().Any()) return false;
+        var text = new TextRange(doc.ContentStart, doc.ContentEnd).Text;
+        return string.IsNullOrEmpty(text.TrimEnd('\r', '\n'));
+    }
+
+    private static void UpdateNotePlaceholder(RichTextBox rtb, TextBlock? placeholder)
+    {
+        if (placeholder is null) return;
+        placeholder.Visibility = IsRichTextEmpty(rtb) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static bool IsSelectionFormatted(RichTextBox rtb, NoteFormatKind kind)
+    {
+        return kind switch
+        {
+            NoteFormatKind.Bold => rtb.Selection.GetPropertyValue(TextElement.FontWeightProperty) is FontWeight fw &&
+                                   fw.ToOpenTypeWeight() >= FontWeights.Bold.ToOpenTypeWeight(),
+            NoteFormatKind.Italic => rtb.Selection.GetPropertyValue(TextElement.FontStyleProperty) is FontStyle fs &&
+                                     fs == FontStyles.Italic,
+            NoteFormatKind.Underline => rtb.Selection.GetPropertyValue(Inline.TextDecorationsProperty) is TextDecorationCollection td &&
+                                        td.Contains(TextDecorations.Underline[0]),
+            NoteFormatKind.Highlight => rtb.Selection.GetPropertyValue(TextElement.BackgroundProperty) is SolidColorBrush sb &&
+                                        sb.Color.A > 0,
+            _ => false
+        };
+    }
+
+    private static void UpdateNoteFormatButtons(
+        RichTextBox rtb,
+        System.Windows.Controls.Primitives.ToggleButton? boldBtn,
+        System.Windows.Controls.Primitives.ToggleButton? italicBtn,
+        System.Windows.Controls.Primitives.ToggleButton? underlineBtn,
+        System.Windows.Controls.Primitives.ToggleButton? highlightBtn)
+    {
+        if (boldBtn is not null) boldBtn.IsChecked = IsSelectionFormatted(rtb, NoteFormatKind.Bold);
+        if (italicBtn is not null) italicBtn.IsChecked = IsSelectionFormatted(rtb, NoteFormatKind.Italic);
+        if (underlineBtn is not null) underlineBtn.IsChecked = IsSelectionFormatted(rtb, NoteFormatKind.Underline);
+        if (highlightBtn is not null) highlightBtn.IsChecked = IsSelectionFormatted(rtb, NoteFormatKind.Highlight);
+    }
+
+    private static void ToggleNoteFormat(
+        RichTextBox rtb,
+        NoteFormatKind kind,
+        System.Windows.Controls.Primitives.ToggleButton? boldBtn,
+        System.Windows.Controls.Primitives.ToggleButton? italicBtn,
+        System.Windows.Controls.Primitives.ToggleButton? underlineBtn,
+        System.Windows.Controls.Primitives.ToggleButton? highlightBtn)
+    {
+        if (!rtb.IsKeyboardFocusWithin)
+        {
+            rtb.Focus();
+        }
+        var nextState = !IsSelectionFormatted(rtb, kind);
+        switch (kind)
+        {
+            case NoteFormatKind.Bold:
+                rtb.Selection.ApplyPropertyValue(TextElement.FontWeightProperty, nextState ? FontWeights.Bold : FontWeights.Normal);
+                break;
+            case NoteFormatKind.Italic:
+                rtb.Selection.ApplyPropertyValue(TextElement.FontStyleProperty, nextState ? FontStyles.Italic : FontStyles.Normal);
+                break;
+            case NoteFormatKind.Underline:
+                rtb.Selection.ApplyPropertyValue(Inline.TextDecorationsProperty, nextState ? TextDecorations.Underline : null);
+                break;
+            case NoteFormatKind.Highlight:
+                rtb.Selection.ApplyPropertyValue(TextElement.BackgroundProperty, nextState ? NoteHighlightBrush : Brushes.Transparent);
+                break;
+        }
+        UpdateNoteFormatButtons(rtb, boldBtn, italicBtn, underlineBtn, highlightBtn);
+    }
+
+    private static bool HandleNoteFormatShortcut(
+        RichTextBox rtb,
+        KeyEventArgs e,
+        bool ctrl,
+        bool shift,
+        bool alt,
+        System.Windows.Controls.Primitives.ToggleButton? boldBtn,
+        System.Windows.Controls.Primitives.ToggleButton? italicBtn,
+        System.Windows.Controls.Primitives.ToggleButton? underlineBtn,
+        System.Windows.Controls.Primitives.ToggleButton? highlightBtn)
+    {
+        if (!ctrl || alt) return false;
+        if (!shift && e.Key == Key.B)
+        {
+            ToggleNoteFormat(rtb, NoteFormatKind.Bold, boldBtn, italicBtn, underlineBtn, highlightBtn);
+            e.Handled = true;
+            return true;
+        }
+        if (!shift && e.Key == Key.I)
+        {
+            ToggleNoteFormat(rtb, NoteFormatKind.Italic, boldBtn, italicBtn, underlineBtn, highlightBtn);
+            e.Handled = true;
+            return true;
+        }
+        if (!shift && e.Key == Key.U)
+        {
+            ToggleNoteFormat(rtb, NoteFormatKind.Underline, boldBtn, italicBtn, underlineBtn, highlightBtn);
+            e.Handled = true;
+            return true;
+        }
+        if (shift && e.Key == Key.H)
+        {
+            ToggleNoteFormat(rtb, NoteFormatKind.Highlight, boldBtn, italicBtn, underlineBtn, highlightBtn);
+            e.Handled = true;
+            return true;
+        }
+        return false;
+    }
+
+    private static TextPointer GetTextPointerAtCharOffset(TextPointer start, int charCount)
+    {
+        var current = start;
+        int remaining = charCount;
+        while (current is not null && remaining > 0)
+        {
+            if (current.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.Text)
+            {
+                var runText = current.GetTextInRun(LogicalDirection.Forward);
+                if (runText.Length >= remaining)
+                {
+                    return current.GetPositionAtOffset(remaining);
+                }
+                remaining -= runText.Length;
+                current = current.GetPositionAtOffset(runText.Length);
             }
-
-            var rawUrl = match.Value.TrimEnd('.', ',', ';', ')', ']');
-            var targetUrl = rawUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-                ? rawUrl
-                : "https://" + rawUrl;
-
-            var link = new Hyperlink(new Run(rawUrl))
+            else
             {
-                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1D4ED8")),
-                Cursor = Cursors.Hand,
-                TextDecorations = TextDecorations.Underline,
-                ToolTip = $"Yeni sekmede aç: {targetUrl}"
-            };
-            link.Click += async (_, _) =>
-            {
-                await CreateTabAsync(targetUrl, _activeTab?.GroupId ?? "general", _activeTab?.IsIncognito ?? false, switchTo: true);
-            };
-            tb.Inlines.Add(link);
+                current = current.GetNextContextPosition(LogicalDirection.Forward);
+            }
+        }
+        return current ?? start;
+    }
 
-            var consumed = match.Index + rawUrl.Length;
-            lastIndex = consumed;
+    private static void ToggleChecklistOnCurrentParagraph(RichTextBox rtb, TextBlock? placeholder)
+    {
+        if (!rtb.IsKeyboardFocusWithin) rtb.Focus();
+        var p = rtb.CaretPosition.Paragraph ?? rtb.Document.Blocks.OfType<Paragraph>().FirstOrDefault();
+        if (p is null) return;
+
+        var pText = new TextRange(p.ContentStart, p.ContentEnd).Text;
+        if (pText.StartsWith("[ ] ", StringComparison.Ordinal) ||
+            pText.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase))
+        {
+            var afterPrefix = GetTextPointerAtCharOffset(p.ContentStart, 4);
+            new TextRange(p.ContentStart, afterPrefix).Text = string.Empty;
+        }
+        else
+        {
+            var wasAtStart = p.ContentStart.CompareTo(rtb.CaretPosition) >= 0;
+            new TextRange(p.ContentStart, p.ContentStart).Text = "[ ] ";
+            if (wasAtStart)
+            {
+                rtb.CaretPosition = GetTextPointerAtCharOffset(p.ContentStart, 4);
+            }
+        }
+        UpdateNotePlaceholder(rtb, placeholder);
+    }
+
+    private static bool HandleChecklistEnter(RichTextBox rtb)
+    {
+        var p = rtb.CaretPosition.Paragraph;
+        if (p is null) return false;
+        var pText = new TextRange(p.ContentStart, p.ContentEnd).Text.TrimEnd('\r', '\n');
+        var isChecklist = pText.StartsWith("[ ] ", StringComparison.Ordinal) ||
+                          pText.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase) ||
+                          pText == "[ ]" ||
+                          string.Equals(pText, "[x]", StringComparison.OrdinalIgnoreCase);
+        if (!isChecklist) return false;
+
+        if (pText.Length <= 4)
+        {
+            new TextRange(p.ContentStart, p.ContentEnd).Text = string.Empty;
+            return true;
         }
 
-        if (lastIndex < text.Length)
+        EditingCommands.EnterParagraphBreak.Execute(null, rtb);
+        var caret = rtb.CaretPosition;
+        new TextRange(caret, caret).Text = "[ ] ";
+        if (caret.Paragraph is { } newPara)
         {
-            tb.Inlines.Add(new Run(text[lastIndex..]));
+            rtb.CaretPosition = GetTextPointerAtCharOffset(newPara.ContentStart, 4);
+        }
+        return true;
+    }
+
+    private static void ClearNoteRichTextBox(
+        RichTextBox rtb,
+        TextBlock? placeholder,
+        params System.Windows.Controls.Primitives.ToggleButton?[] formatButtons)
+    {
+        rtb.Document.Blocks.Clear();
+        rtb.Document.PagePadding = new Thickness(0);
+        rtb.Document.Blocks.Add(new Paragraph { Margin = new Thickness(0) });
+        rtb.CaretPosition = rtb.Document.ContentStart;
+        rtb.Selection.ApplyPropertyValue(TextElement.FontWeightProperty, FontWeights.Normal);
+        rtb.Selection.ApplyPropertyValue(TextElement.FontStyleProperty, FontStyles.Normal);
+        rtb.Selection.ApplyPropertyValue(Inline.TextDecorationsProperty, null);
+        rtb.Selection.ApplyPropertyValue(TextElement.BackgroundProperty, Brushes.Transparent);
+        foreach (var btn in formatButtons)
+        {
+            if (btn is not null) btn.IsChecked = false;
+        }
+        UpdateNotePlaceholder(rtb, placeholder);
+    }
+
+    private void LoadNoteIntoRichTextBox(
+        RichTextBox rtb,
+        StickyNoteItem note,
+        TextBlock? placeholder,
+        params System.Windows.Controls.Primitives.ToggleButton?[] formatButtons)
+    {
+        BuildNoteDocument(rtb.Document, note, enableInteractiveFeatures: false);
+        rtb.CaretPosition = rtb.Document.ContentEnd;
+        if (formatButtons.Length >= 4)
+        {
+            UpdateNoteFormatButtons(rtb, formatButtons[0], formatButtons[1], formatButtons[2], formatButtons[3]);
+        }
+        UpdateNotePlaceholder(rtb, placeholder);
+    }
+
+    private static List<List<StickyNoteRun>> SplitNoteRunsIntoLines(StickyNoteItem note)
+    {
+        IEnumerable<StickyNoteRun> sourceRuns = note.Runs is { Count: > 0 }
+            ? note.Runs
+            : [new StickyNoteRun { Text = note.Text ?? string.Empty }];
+
+        var lines = new List<List<StickyNoteRun>> { new() };
+        foreach (var run in sourceRuns)
+        {
+            var parts = (run.Text ?? string.Empty).Replace("\r\n", "\n").Split('\n');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (i > 0)
+                {
+                    lines.Add(new List<StickyNoteRun>());
+                }
+                if (!string.IsNullOrEmpty(parts[i]))
+                {
+                    lines[^1].Add(run.CloneWithText(parts[i]));
+                }
+            }
+        }
+        return lines;
+    }
+
+    private static void StripPrefixFromLineRuns(List<StickyNoteRun> lineRuns, int count)
+    {
+        int remaining = count;
+        while (lineRuns.Count > 0 && remaining > 0)
+        {
+            var first = lineRuns[0];
+            if (first.Text.Length <= remaining)
+            {
+                remaining -= first.Text.Length;
+                lineRuns.RemoveAt(0);
+            }
+            else
+            {
+                first.Text = first.Text[remaining..];
+                remaining = 0;
+            }
+        }
+    }
+
+    private void ToggleStickyNoteChecklistLine(StickyNoteItem note, int targetLineIdx)
+    {
+        var lines = SplitNoteRunsIntoLines(note);
+        if (targetLineIdx < 0 || targetLineIdx >= lines.Count) return;
+
+        var lineRuns = lines[targetLineIdx];
+        var plain = string.Concat(lineRuns.Select(r => r.Text));
+        if (plain.StartsWith("[ ] ", StringComparison.Ordinal))
+        {
+            StripPrefixFromLineRuns(lineRuns, 4);
+            lineRuns.Insert(0, new StickyNoteRun { Text = "[x] " });
+        }
+        else if (plain.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase))
+        {
+            StripPrefixFromLineRuns(lineRuns, 4);
+            lineRuns.Insert(0, new StickyNoteRun { Text = "[ ] " });
+        }
+        else
+        {
+            return;
+        }
+
+        var rebuilt = new List<StickyNoteRun>();
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (i > 0) rebuilt.Add(new StickyNoteRun { Text = "\n" });
+            rebuilt.AddRange(lines[i]);
+        }
+
+        var (newText, newRuns) = NormalizeAndTrimRuns(rebuilt);
+        note.Runs = newRuns;
+        note.Text = newText;
+        SaveCurrentSessionState();
+    }
+
+    private void BuildNoteDocument(
+        FlowDocument doc,
+        StickyNoteItem note,
+        bool enableInteractiveFeatures,
+        RichTextBox? hostRichTextBox = null)
+    {
+        doc.Blocks.Clear();
+        doc.PagePadding = new Thickness(0);
+
+        var lines = SplitNoteRunsIntoLines(note);
+        for (int lineIdx = 0; lineIdx < lines.Count; lineIdx++)
+        {
+            var lineRuns = lines[lineIdx];
+            var p = new Paragraph { Margin = new Thickness(0) };
+            bool isChecklistLine = false;
+            bool isChecklistChecked = false;
+
+            if (enableInteractiveFeatures)
+            {
+                var linePlain = string.Concat(lineRuns.Select(r => r.Text));
+                if (linePlain.StartsWith("[ ] ", StringComparison.Ordinal) ||
+                    linePlain.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase))
+                {
+                    isChecklistLine = true;
+                    isChecklistChecked = linePlain.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase);
+                    StripPrefixFromLineRuns(lineRuns, 4);
+
+                    var capturedLineIdx = lineIdx;
+                    var cb = new CheckBox
+                    {
+                        IsChecked = isChecklistChecked,
+                        Cursor = Cursors.Hand,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(0, 0, 6, 0),
+                        ToolTip = isChecklistChecked ? "Tamamlanmadı olarak işaretle" : "Tamamlandı olarak işaretle"
+                    };
+                    cb.Click += (_, _) => ToggleStickyNoteChecklistLine(note, capturedLineIdx);
+                    p.Inlines.Add(new InlineUIContainer(cb) { BaselineAlignment = BaselineAlignment.Center });
+                }
+            }
+
+            foreach (var seg in lineRuns)
+            {
+                var text = seg.Text;
+                if (string.IsNullOrEmpty(text)) continue;
+
+                var weight = seg.IsBold ? FontWeights.Bold : FontWeights.Normal;
+                var style = seg.IsItalic ? FontStyles.Italic : FontStyles.Normal;
+                var bg = seg.IsHighlight ? NoteHighlightBrush : Brushes.Transparent;
+                var decorations = BuildTextDecorations(seg.IsUnderline, isChecklistLine && isChecklistChecked);
+                var fg = isChecklistLine && isChecklistChecked ? NoteCheckedBrush : null;
+
+                if (!enableInteractiveFeatures)
+                {
+                    var r = new Run(text)
+                    {
+                        FontWeight = weight,
+                        FontStyle = style,
+                        Background = bg,
+                        TextDecorations = decorations
+                    };
+                    p.Inlines.Add(r);
+                    continue;
+                }
+
+                int lastIndex = 0;
+                foreach (Match match in NoteUrlRegex.Matches(text))
+                {
+                    if (match.Index > lastIndex)
+                    {
+                        p.Inlines.Add(CreateStyledNoteRun(text[lastIndex..match.Index], weight, style, bg, decorations, fg));
+                    }
+
+                    var rawUrl = match.Value.TrimEnd('.', ',', ';', ')', ']');
+                    var targetUrl = rawUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                        ? rawUrl
+                        : "https://" + rawUrl;
+
+                    var link = new Hyperlink(CreateStyledNoteRun(rawUrl, weight, style, bg, TextDecorations.Underline, null))
+                    {
+                        Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1D4ED8")),
+                        Cursor = Cursors.Hand,
+                        TextDecorations = TextDecorations.Underline,
+                        ToolTip = $"Tıklayarak aç: {targetUrl}"
+                    };
+                    if (hostRichTextBox is not null)
+                    {
+                        Point? linkDownPos = null;
+                        link.PreviewMouseLeftButtonDown += (_, mouseArgs) =>
+                        {
+                            linkDownPos = mouseArgs.GetPosition(hostRichTextBox);
+                        };
+                        link.PreviewMouseLeftButtonUp += async (_, mouseArgs) =>
+                        {
+                            if (linkDownPos is { } startPos)
+                            {
+                                var upPos = mouseArgs.GetPosition(hostRichTextBox);
+                                var dragged = Math.Abs(upPos.X - startPos.X) > SystemParameters.MinimumHorizontalDragDistance ||
+                                              Math.Abs(upPos.Y - startPos.Y) > SystemParameters.MinimumVerticalDragDistance;
+                                linkDownPos = null;
+                                if (!dragged && hostRichTextBox.Selection.IsEmpty)
+                                {
+                                    mouseArgs.Handled = true;
+                                    await CreateTabAsync(targetUrl, _activeTab?.GroupId ?? "general", _activeTab?.IsIncognito ?? false, switchTo: true);
+                                }
+                            }
+                        };
+                    }
+                    p.Inlines.Add(link);
+                    lastIndex = match.Index + rawUrl.Length;
+                }
+
+                if (lastIndex < text.Length)
+                {
+                    p.Inlines.Add(CreateStyledNoteRun(text[lastIndex..], weight, style, bg, decorations, fg));
+                }
+            }
+
+            doc.Blocks.Add(p);
+        }
+    }
+
+    private static Run CreateStyledNoteRun(
+        string text,
+        FontWeight weight,
+        FontStyle style,
+        Brush background,
+        TextDecorationCollection? decorations,
+        Brush? foreground)
+    {
+        var run = new Run(text)
+        {
+            FontWeight = weight,
+            FontStyle = style,
+            Background = background,
+            TextDecorations = decorations
+        };
+        if (foreground is not null) run.Foreground = foreground;
+        return run;
+    }
+
+    private static TextDecorationCollection? BuildTextDecorations(bool underline, bool strikethrough)
+    {
+        if (!underline && !strikethrough) return null;
+        var col = new TextDecorationCollection();
+        if (underline) col.Add(TextDecorations.Underline[0]);
+        if (strikethrough) col.Add(TextDecorations.Strikethrough[0]);
+        return col;
+    }
+
+    private static (string PlainText, List<StickyNoteRun>? Runs) ExtractNoteContent(FlowDocument doc)
+    {
+        var rawRuns = new List<StickyNoteRun>();
+        bool firstBlock = true;
+
+        foreach (var block in doc.Blocks)
+        {
+            if (!firstBlock)
+            {
+                rawRuns.Add(new StickyNoteRun { Text = "\n" });
+            }
+            firstBlock = false;
+
+            if (block is Paragraph paragraph)
+            {
+                CollectInlineRuns(paragraph.Inlines, rawRuns);
+            }
+            else if (block is Section section)
+            {
+                var range = new TextRange(section.ContentStart, section.ContentEnd);
+                if (!string.IsNullOrEmpty(range.Text))
+                {
+                    rawRuns.Add(new StickyNoteRun { Text = range.Text.Replace("\r\n", "\n") });
+                }
+            }
+        }
+
+        return NormalizeAndTrimRuns(rawRuns);
+    }
+
+    private static void CollectInlineRuns(InlineCollection inlines, List<StickyNoteRun> output)
+    {
+        foreach (var inline in inlines)
+        {
+            switch (inline)
+            {
+                case Run run:
+                    if (!string.IsNullOrEmpty(run.Text))
+                    {
+                        var fw = run.GetValue(TextElement.FontWeightProperty) is FontWeight weight
+                            ? weight
+                            : run.FontWeight;
+                        var fs = run.GetValue(TextElement.FontStyleProperty) is FontStyle style
+                            ? style
+                            : run.FontStyle;
+                        var td = run.GetValue(Inline.TextDecorationsProperty) as TextDecorationCollection;
+                        var bg = run.GetValue(TextElement.BackgroundProperty) as SolidColorBrush;
+
+                        output.Add(new StickyNoteRun
+                        {
+                            Text = run.Text.Replace("\r\n", "\n"),
+                            IsBold = fw.ToOpenTypeWeight() >= FontWeights.Bold.ToOpenTypeWeight(),
+                            IsItalic = fs == FontStyles.Italic,
+                            IsUnderline = td is not null && td.Contains(TextDecorations.Underline[0]),
+                            IsHighlight = bg is not null && bg.Color.A > 0
+                        });
+                    }
+                    break;
+                case LineBreak:
+                    output.Add(new StickyNoteRun { Text = "\n" });
+                    break;
+                case Span span:
+                    CollectInlineRuns(span.Inlines, output);
+                    break;
+            }
+        }
+    }
+
+    private static (string PlainText, List<StickyNoteRun>? Runs) NormalizeAndTrimRuns(List<StickyNoteRun> rawRuns)
+    {
+        var merged = new List<StickyNoteRun>();
+        foreach (var run in rawRuns)
+        {
+            if (string.IsNullOrEmpty(run.Text)) continue;
+            if (merged.Count > 0 && merged[^1].SameStyleAs(run))
+            {
+                merged[^1].Text += run.Text;
+            }
+            else
+            {
+                merged.Add(run.CloneWithText(run.Text));
+            }
+        }
+
+        while (merged.Count > 0)
+        {
+            var trimmed = merged[0].Text.TrimStart();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                merged.RemoveAt(0);
+            }
+            else
+            {
+                merged[0].Text = trimmed;
+                break;
+            }
+        }
+
+        while (merged.Count > 0)
+        {
+            var trimmed = merged[^1].Text.TrimEnd();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                merged.RemoveAt(merged.Count - 1);
+            }
+            else
+            {
+                merged[^1].Text = trimmed;
+                break;
+            }
+        }
+
+        if (merged.Count == 0)
+        {
+            return (string.Empty, null);
+        }
+
+        var finalRuns = new List<StickyNoteRun>();
+        foreach (var run in merged)
+        {
+            if (finalRuns.Count > 0 && finalRuns[^1].SameStyleAs(run))
+            {
+                finalRuns[^1].Text += run.Text;
+            }
+            else
+            {
+                finalRuns.Add(run);
+            }
+        }
+
+        var plainText = string.Concat(finalRuns.Select(r => r.Text));
+        var hasFormatting = finalRuns.Any(r => r.HasFormatting);
+        return (plainText, hasFormatting ? finalRuns : null);
+    }
+
+    private static void NoteRichTextBox_Pasting(object sender, DataObjectPastingEventArgs e)
+    {
+        if (sender is not RichTextBox rtb) return;
+        e.CancelCommand();
+        e.Handled = true;
+
+        if (e.DataObject.GetDataPresent(DataFormats.UnicodeText))
+        {
+            var text = e.DataObject.GetData(DataFormats.UnicodeText) as string;
+            if (!string.IsNullOrEmpty(text))
+            {
+                var wasBold = IsSelectionFormatted(rtb, NoteFormatKind.Bold);
+                var wasItalic = IsSelectionFormatted(rtb, NoteFormatKind.Italic);
+                var wasUnderline = IsSelectionFormatted(rtb, NoteFormatKind.Underline);
+                var wasHighlight = IsSelectionFormatted(rtb, NoteFormatKind.Highlight);
+                rtb.Selection.Text = text.Replace("\r\n", "\n");
+                rtb.Selection.ApplyPropertyValue(TextElement.FontWeightProperty, wasBold ? FontWeights.Bold : FontWeights.Normal);
+                rtb.Selection.ApplyPropertyValue(TextElement.FontStyleProperty, wasItalic ? FontStyles.Italic : FontStyles.Normal);
+                rtb.Selection.ApplyPropertyValue(Inline.TextDecorationsProperty, wasUnderline ? TextDecorations.Underline : null);
+                rtb.Selection.ApplyPropertyValue(TextElement.BackgroundProperty, wasHighlight ? NoteHighlightBrush : Brushes.Transparent);
+                rtb.CaretPosition = rtb.Selection.End;
+            }
         }
     }
 
     private void StickyNote_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        _noteDragStartPoint = e.GetPosition(null);
+        if (e.OriginalSource is Visual dep && FindVisualParent<Button>(dep) is not null)
+        {
+            _dragPendingNote = null;
+            return;
+        }
+
+        if (sender is FrameworkElement fe && fe.DataContext is StickyNoteItem note)
+        {
+            _dragPendingNote = note;
+            _noteDragStartPoint = e.GetPosition(null);
+        }
+        else
+        {
+            _dragPendingNote = null;
+        }
     }
 
     private void BtnIncognitoSearch_Click(object sender, RoutedEventArgs e)
@@ -2762,26 +3945,30 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void StickyNote_MouseMove(object sender, MouseEventArgs e)
     {
-        if (e.LeftButton != MouseButtonState.Pressed) return;
-        if (e.OriginalSource is Button || e.OriginalSource is Hyperlink) return;
-        if (e.OriginalSource is Run run && run.Parent is Hyperlink) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            _dragPendingNote = null;
+            return;
+        }
+        if (sender is not FrameworkElement fe || fe.DataContext is not StickyNoteItem note || _dragPendingNote != note)
+        {
+            return;
+        }
 
         var diff = _noteDragStartPoint - e.GetPosition(null);
         if (Math.Abs(diff.X) > SystemParameters.MinimumHorizontalDragDistance ||
             Math.Abs(diff.Y) > SystemParameters.MinimumVerticalDragDistance)
         {
-            if (sender is FrameworkElement fe && fe.DataContext is StickyNoteItem note)
+            _dragPendingNote = null;
+            note.IsDragging = true;
+            try
             {
-                note.IsDragging = true;
-                try
-                {
-                    DragDrop.DoDragDrop(fe, note, DragDropEffects.Move);
-                }
-                finally
-                {
-                    note.IsDragging = false;
-                    foreach (var n in _notes) n.IsDragTarget = false;
-                }
+                DragDrop.DoDragDrop(fe, note, DragDropEffects.Move);
+            }
+            finally
+            {
+                note.IsDragging = false;
+                foreach (var n in _notes) n.IsDragTarget = false;
             }
         }
     }
@@ -2826,8 +4013,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var newIdx = _notes.IndexOf(targetNote);
         if (oldIdx >= 0 && newIdx >= 0)
         {
-            _notes.Move(oldIdx, newIdx);
-            SaveCurrentSessionState();
+            var pinnedCount = _notes.Count(n => n.IsPinned);
+            newIdx = sourceNote.IsPinned
+                ? Math.Clamp(newIdx, 0, Math.Max(0, pinnedCount - 1))
+                : Math.Clamp(newIdx, Math.Min(pinnedCount, _notes.Count - 1), _notes.Count - 1);
+            if (oldIdx != newIdx)
+            {
+                _notes.Move(oldIdx, newIdx);
+                RefreshStickyNotesView();
+                SaveCurrentSessionState();
+            }
         }
     }
 
@@ -3184,11 +4379,303 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         if (sender is not Button btn || btn.Tag is not StickyNoteItem note) return;
         _editingNoteItem = note;
-        EditNoteTextBox.Text = note.Text;
+        LoadNoteIntoRichTextBox(EditNoteTextBox, note, EditNotePlaceholder, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight);
         WebAreaGrid.Visibility = Visibility.Hidden;
         EditNoteModalOverlay.Visibility = Visibility.Visible;
         EditNoteTextBox.Focus();
-        EditNoteTextBox.CaretIndex = EditNoteTextBox.Text.Length;
+    }
+
+    private void EditNoteTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
+        var shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+        var alt = (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt;
+
+        if (HandleNoteFormatShortcut(EditNoteTextBox, e, ctrl, shift, alt, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight))
+        {
+            return;
+        }
+
+        if (ctrl && !shift && !alt && (e.Key == Key.Enter || e.Key == Key.Return))
+        {
+            BtnSaveEditNote_Click(sender, e);
+            e.Handled = true;
+            return;
+        }
+
+        if (!ctrl && !alt && (e.Key == Key.Enter || e.Key == Key.Return))
+        {
+            if (HandleChecklistEnter(EditNoteTextBox))
+            {
+                UpdateNotePlaceholder(EditNoteTextBox, EditNotePlaceholder);
+                e.Handled = true;
+            }
+        }
+    }
+
+    private void EditNoteTextBox_SelectionChanged(object sender, RoutedEventArgs e)
+    {
+        UpdateNoteFormatButtons(EditNoteTextBox, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight);
+    }
+
+    private void EditNoteTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateNotePlaceholder(EditNoteTextBox, EditNotePlaceholder);
+    }
+
+    private void BtnEditNoteBold_Click(object sender, RoutedEventArgs e)
+        => ToggleNoteFormat(EditNoteTextBox, NoteFormatKind.Bold, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight);
+
+    private void BtnEditNoteItalic_Click(object sender, RoutedEventArgs e)
+        => ToggleNoteFormat(EditNoteTextBox, NoteFormatKind.Italic, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight);
+
+    private void BtnEditNoteUnderline_Click(object sender, RoutedEventArgs e)
+        => ToggleNoteFormat(EditNoteTextBox, NoteFormatKind.Underline, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight);
+
+    private void BtnEditNoteHighlight_Click(object sender, RoutedEventArgs e)
+        => ToggleNoteFormat(EditNoteTextBox, NoteFormatKind.Highlight, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight);
+
+    private void BtnEditNoteChecklist_Click(object sender, RoutedEventArgs e)
+        => ToggleChecklistOnCurrentParagraph(EditNoteTextBox, EditNotePlaceholder);
+
+    // --- ANA SAYFA DUVAR KAĞIDI & DİNAMİK RENK ARKA PLANI ---
+
+    private void BtnOpenWallpaperModal_Click(object sender, RoutedEventArgs e)
+    {
+        WallpaperHexBox.Text = _sessionData.DashboardBgColor;
+        UpdateWallpaperModalStatus();
+        SetModalsWebVisibility(false);
+        WallpaperModalOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void BtnCloseWallpaperModal_Click(object sender, RoutedEventArgs e)
+    {
+        WallpaperModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(true);
+    }
+
+    private void BtnSelectBgMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string mode) return;
+        _sessionData.DashboardBgMode = mode;
+        ApplyDashboardBackground();
+        UpdateWallpaperModalStatus();
+        SaveCurrentSessionState();
+    }
+
+    private void BtnPickBgColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string hex) return;
+        _sessionData.DashboardBgMode = "color";
+        _sessionData.DashboardBgColor = hex;
+        WallpaperHexBox.Text = hex;
+        ApplyDashboardBackground();
+        UpdateWallpaperModalStatus();
+        SaveCurrentSessionState();
+    }
+
+    private void BtnApplyCustomBgColor_Click(object sender, RoutedEventArgs e)
+    {
+        var raw = WallpaperHexBox.Text.Trim();
+        if (!raw.StartsWith('#')) raw = "#" + raw;
+        try
+        {
+            _ = (Color)ColorConverter.ConvertFromString(raw);
+        }
+        catch
+        {
+            MessageBox.Show("Geçerli bir hex renk kodu girin (örn: #0F766E).", "Arka Plan Rengi", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        _sessionData.DashboardBgMode = "color";
+        _sessionData.DashboardBgColor = raw;
+        ApplyDashboardBackground();
+        UpdateWallpaperModalStatus();
+        SaveCurrentSessionState();
+    }
+
+    private void BtnPickCustomWallpaper_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Filter = "Görsel Dosyaları (*.jpg;*.jpeg;*.png;*.webp;*.bmp)|*.jpg;*.jpeg;*.png;*.webp;*.bmp"
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            _sessionData.DashboardBgMode = "custom_image";
+            _sessionData.DashboardCustomImagePath = dlg.FileName;
+            ApplyDashboardBackground();
+            UpdateWallpaperModalStatus();
+            SaveCurrentSessionState();
+        }
+    }
+
+    private void UpdateWallpaperModalStatus()
+    {
+        if (WallpaperStatusText is null) return;
+        WallpaperStatusText.Text = _sessionData.DashboardBgMode switch
+        {
+            "dynamic_time" => "Aktif mod: Günün saatine göre otomatik renk geçişi",
+            "color" => $"Aktif mod: Özel renk/gradyan ({_sessionData.DashboardBgColor})",
+            "daily_wallpaper" => "Aktif mod: Günlük Duvar Kağıdı (Bing Günün Fotoğrafı)",
+            "custom_image" => $"Aktif mod: Özel Görsel ({Path.GetFileName(_sessionData.DashboardCustomImagePath)})",
+            _ => "Aktif mod: Varsayılan Tema"
+        };
+    }
+
+    private void ApplyDashboardBackground()
+    {
+        if (HomePageColorBg is null || HomePageImageBg is null || HomePageScrimBg is null) return;
+
+        var mode = _sessionData.DashboardBgMode ?? "default";
+        var isDark = _sessionData.IsDarkTheme;
+
+        HomePageImageBg.Visibility = Visibility.Collapsed;
+        HomePageImageBg.Source = null;
+
+        switch (mode)
+        {
+            case "dynamic_time":
+            {
+                var hour = DateTime.Now.Hour;
+                _lastDynamicBgHour = hour;
+                var (c1, c2, label) = hour switch
+                {
+                    >= 5 and < 12 => isDark ? ("#0C4A6E", "#065F46", "Sabah") : ("#38BDF8", "#34D399", "Sabah"),
+                    >= 12 and < 17 => isDark ? ("#1E3A8A", "#0F766E", "Öğle") : ("#60A5FA", "#2DD4BF", "Öğle"),
+                    >= 17 and < 21 => isDark ? ("#7C2D12", "#581C87", "Akşam") : ("#FB923C", "#C084FC", "Akşam"),
+                    _ => isDark ? ("#1E1B4B", "#090D16", "Gece") : ("#4338CA", "#312E81", "Gece")
+                };
+                HomePageColorBg.Background = BuildLinearGradient(c1, c2);
+                HomePageScrimBg.Background = CreateFrozenBrush(isDark ? "#26000000" : "#18FFFFFF");
+                HomePageScrimBg.Visibility = Visibility.Visible;
+                if (HomeBgModeBadgeText is not null) HomeBgModeBadgeText.Text = $"Dinamik ({label})";
+                break;
+            }
+            case "color":
+            {
+                var hex = string.IsNullOrWhiteSpace(_sessionData.DashboardBgColor) ? "#0F766E" : _sessionData.DashboardBgColor;
+                Color baseCol;
+                try { baseCol = (Color)ColorConverter.ConvertFromString(hex); }
+                catch { baseCol = (Color)ColorConverter.ConvertFromString("#0F766E"); }
+
+                var endCol = Color.FromRgb(
+                    (byte)Math.Max(0, baseCol.R * 0.55),
+                    (byte)Math.Max(0, baseCol.G * 0.62),
+                    (byte)Math.Min(255, baseCol.B * 0.85 + 22));
+                var brush = new LinearGradientBrush(baseCol, endCol, new Point(0, 0), new Point(1, 1));
+                brush.Freeze();
+                HomePageColorBg.Background = brush;
+                HomePageScrimBg.Background = CreateFrozenBrush(isDark ? "#2A000000" : "#1AFFFFFF");
+                HomePageScrimBg.Visibility = Visibility.Visible;
+                if (HomeBgModeBadgeText is not null) HomeBgModeBadgeText.Text = "Renk Teması";
+                break;
+            }
+            case "daily_wallpaper":
+            {
+                HomePageColorBg.Background = BuildLinearGradient(isDark ? "#0F172A" : "#38BDF8", isDark ? "#1E293B" : "#818CF8");
+                HomePageScrimBg.Background = CreateFrozenBrush(isDark ? "#44000000" : "#22FFFFFF");
+                HomePageScrimBg.Visibility = Visibility.Visible;
+                if (HomeBgModeBadgeText is not null) HomeBgModeBadgeText.Text = "Günlük Duvar Kağıdı";
+
+                var dailyPath = GetDailyWallpaperCachePath();
+                if (File.Exists(dailyPath))
+                {
+                    SetDashboardImageFromFile(dailyPath);
+                }
+                if (!File.Exists(dailyPath) || File.GetLastWriteTime(dailyPath).Date != DateTime.Today)
+                {
+                    _ = FetchAndApplyDailyWallpaperAsync(dailyPath);
+                }
+                break;
+            }
+            case "custom_image":
+            {
+                HomePageColorBg.Background = (Brush)Resources["AppBgBrush"];
+                HomePageScrimBg.Background = CreateFrozenBrush(isDark ? "#44000000" : "#22FFFFFF");
+                HomePageScrimBg.Visibility = Visibility.Visible;
+                if (HomeBgModeBadgeText is not null) HomeBgModeBadgeText.Text = "Özel Duvar Kağıdı";
+                if (!string.IsNullOrWhiteSpace(_sessionData.DashboardCustomImagePath) &&
+                    File.Exists(_sessionData.DashboardCustomImagePath))
+                {
+                    SetDashboardImageFromFile(_sessionData.DashboardCustomImagePath);
+                }
+                break;
+            }
+            default:
+            {
+                HomePageColorBg.Background = (Brush)Resources["AppBgBrush"];
+                HomePageScrimBg.Visibility = Visibility.Collapsed;
+                if (HomeBgModeBadgeText is not null) HomeBgModeBadgeText.Text = "Arka Plan";
+                break;
+            }
+        }
+    }
+
+    private static LinearGradientBrush BuildLinearGradient(string startHex, string endHex)
+    {
+        var c1 = (Color)ColorConverter.ConvertFromString(startHex);
+        var c2 = (Color)ColorConverter.ConvertFromString(endHex);
+        var brush = new LinearGradientBrush(c1, c2, new Point(0, 0), new Point(1, 1));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static string GetDailyWallpaperCachePath() => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "OzelTarayici",
+        "daily_wallpaper.jpg");
+
+    private void SetDashboardImageFromFile(string filePath)
+    {
+        try
+        {
+            var bytes = File.ReadAllBytes(filePath);
+            using var ms = new MemoryStream(bytes);
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.StreamSource = ms;
+            bmp.EndInit();
+            bmp.Freeze();
+            HomePageImageBg.Source = bmp;
+            HomePageImageBg.Visibility = Visibility.Visible;
+        }
+        catch { }
+    }
+
+    private async Task FetchAndApplyDailyWallpaperAsync(string cachePath)
+    {
+        try
+        {
+            var json = await WallpaperHttp.GetStringAsync(
+                "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=tr-TR");
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("images", out var images) || images.GetArrayLength() == 0) return;
+            var urlRel = images[0].GetProperty("url").GetString();
+            if (string.IsNullOrWhiteSpace(urlRel)) return;
+            var fullUrl = urlRel.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                ? urlRel
+                : "https://www.bing.com" + urlRel;
+
+            var imgBytes = await WallpaperHttp.GetByteArrayAsync(fullUrl);
+            if (imgBytes.Length < 4096) return;
+
+            var dir = Path.GetDirectoryName(cachePath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var tmp = cachePath + ".tmp";
+            await File.WriteAllBytesAsync(tmp, imgBytes);
+            File.Move(tmp, cachePath, overwrite: true);
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (_sessionData.DashboardBgMode == "daily_wallpaper")
+                {
+                    SetDashboardImageFromFile(cachePath);
+                }
+            });
+        }
+        catch { }
     }
 
     private void BtnCloseEditNote_Click(object sender, RoutedEventArgs e)
@@ -3201,13 +4688,14 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private void BtnSaveEditNote_Click(object sender, RoutedEventArgs e)
     {
         if (_editingNoteItem is null) return;
-        var text = EditNoteTextBox.Text.Trim();
+        var (text, runs) = ExtractNoteContent(EditNoteTextBox.Document);
         if (string.IsNullOrEmpty(text))
         {
             MessageBox.Show("Not içeriği boş bırakılamaz.", "Yapışkan Not", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
+        _editingNoteItem.Runs = runs;
         _editingNoteItem.Text = text;
         _editingNoteItem = null;
         EditNoteModalOverlay.Visibility = Visibility.Collapsed;
@@ -3238,6 +4726,17 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             var root = doc.RootElement;
             if (!root.TryGetProperty("type", out var t)) return;
             var msgType = t.GetString();
+
+            if (msgType == "__link_preview")
+            {
+                var previewUrl = root.TryGetProperty("url", out var urlEl) ? urlEl.GetString() ?? string.Empty : string.Empty;
+                var previewTitle = root.TryGetProperty("title", out var titleEl) ? titleEl.GetString() ?? string.Empty : string.Empty;
+                if (IsHttpOrHttpsUrl(previewUrl))
+                {
+                    _ = OpenLinkPreviewAsync(previewUrl, previewTitle);
+                }
+                return;
+            }
 
             if (msgType == "__page_error")
             {
@@ -3638,8 +5137,22 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 ActiveTabIndex = 0,
                 IsDarkTheme = _sessionData.IsDarkTheme,
                 IsAdBlockEnabled = _sessionData.IsAdBlockEnabled,
+                IsCookieBannerBlockerEnabled = _sessionData.IsCookieBannerBlockerEnabled,
                 BlockAllCookies = _sessionData.BlockAllCookies,
                 IsAntiFingerprintEnabled = _sessionData.IsAntiFingerprintEnabled,
+                DashboardBgMode = _sessionData.DashboardBgMode,
+                DashboardBgColor = _sessionData.DashboardBgColor,
+                DashboardCustomImagePath = _sessionData.DashboardCustomImagePath,
+                AccentColorHex = _sessionData.AccentColorHex,
+                SiteZoomLevels = _sessionData.SiteZoomLevels,
+                SiteNotes = _sessionData.SiteNotes,
+                ShowFinanceTicker = _sessionData.ShowFinanceTicker,
+                FinanceSymbols = _sessionData.FinanceSymbols,
+                ShowRssFeed = _sessionData.ShowRssFeed,
+                RssFeeds = _sessionData.RssFeeds,
+                ScratchpadText = _sessionData.ScratchpadText,
+                DashboardColumns = _sessionData.DashboardColumns,
+                DashboardModules = _sessionData.DashboardModules,
                 RememberTabs = _sessionData.RememberTabs,
                 MinimizeToTrayOnClose = _sessionData.MinimizeToTrayOnClose,
                 AutoSleepInactiveTabs = _sessionData.AutoSleepInactiveTabs,
@@ -3681,12 +5194,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                     }
                     if (imported.History.Count == 0) imported.History = _sessionData.History;
                     if (imported.Downloads.Count == 0) imported.Downloads = _sessionData.Downloads;
+                    imported.DashboardModules = SessionStorageService.EnsureAllDashboardModules(
+                        imported.DashboardModules,
+                        imported.ShowFinanceTicker,
+                        imported.ShowRssFeed);
+                    if (imported.DashboardColumns < 1 || imported.DashboardColumns > 3) imported.DashboardColumns = 2;
 
                     _sessionData = imported;
                     SyncCollectionsFromSession();
                     ApplyTheme(_sessionData.IsDarkTheme);
                     SaveCurrentSessionState();
                     await RefreshWeatherAndPrayerAsync();
+                    _ = RefreshFinanceTickersAsync();
+                    _ = RefreshRssFeedsAsync();
                     MessageBox.Show("Veriler başarıyla içe aktarıldı.", "Yedekleme", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
             }
@@ -4222,6 +5742,27 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         RefreshWebViewHosts();
     }
 
+    private void BtnSwapSplitTabs_Click(object sender, RoutedEventArgs e)
+    {
+        if (_splitTab is null || _activeTab is null || _splitTab == _activeTab) return;
+        SwitchToTab(_splitTab);
+    }
+
+    private void BtnFocusSplitTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (_splitTab is null) return;
+        var target = _splitTab;
+        _splitTab = null;
+        SwitchToTab(target);
+    }
+
+    private void BtnCloseSplitView_Click(object sender, RoutedEventArgs e)
+    {
+        if (_splitTab is null) return;
+        _splitTab = null;
+        RefreshWebViewHosts();
+    }
+
     private void BtnSnip_Click(object sender, RoutedEventArgs e) => ScreenCaptureService.StartRegionSnipWatcher(_ => { });
 
     private async void BtnMiniPip_Click(object sender, RoutedEventArgs e)
@@ -4529,12 +6070,21 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             geminiItem.CustomItemSelected += (_, _) => Dispatcher.BeginInvoke(() => _ = AskGeminiTextAsync(selected));
             menuItems.Insert(insertAt++, geminiItem);
 
+            var sendNoteItem = env.CreateContextMenuItem($"📌 Yapışkan Nota Gönder", null, CoreWebView2ContextMenuItemKind.Command);
+            var sourceUrlForNote = core.Source ?? string.Empty;
+            sendNoteItem.CustomItemSelected += (_, _) => Dispatcher.BeginInvoke(() => AddStickyNoteFromWeb(selected, sourceUrlForNote, boldFirstLine: false));
+            menuItems.Insert(insertAt++, sendNoteItem);
+
             menuItems.Insert(insertAt++, env.CreateContextMenuItem(string.Empty, null, CoreWebView2ContextMenuItemKind.Separator));
         }
 
         if (args.ContextMenuTarget.HasLinkUri && !string.IsNullOrWhiteSpace(args.ContextMenuTarget.LinkUri))
         {
             var linkUri = args.ContextMenuTarget.LinkUri;
+            var previewLinkItem = env.CreateContextMenuItem("👁️ Bağlantıyı Önizle (Alt+Tık)", null, CoreWebView2ContextMenuItemKind.Command);
+            previewLinkItem.CustomItemSelected += (_, _) => Dispatcher.BeginInvoke(() => _ = OpenLinkPreviewAsync(linkUri, string.Empty));
+            menuItems.Insert(insertAt++, previewLinkItem);
+
             var openTabItem = env.CreateContextMenuItem("↗️ Bağlantıyı Yeni Sekmede Aç", null, CoreWebView2ContextMenuItemKind.Command);
             openTabItem.CustomItemSelected += (_, _) => Dispatcher.BeginInvoke(() => _ = CreateTabAsync(linkUri, _activeTab?.GroupId ?? "general", _activeTab?.IsIncognito ?? false, true));
             menuItems.Insert(insertAt++, openTabItem);
@@ -4570,6 +6120,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var currentPageUrl = core.Source;
         if (IsHttpOrHttpsUrl(currentPageUrl))
         {
+            var pageNoteItem = env.CreateContextMenuItem("📌 Bu Sayfayı Yapışkan Nota Ekle", null, CoreWebView2ContextMenuItemKind.Command);
+            var pageTitleForNote = string.IsNullOrWhiteSpace(core.DocumentTitle) ? currentPageUrl : core.DocumentTitle;
+            pageNoteItem.CustomItemSelected += (_, _) => Dispatcher.BeginInvoke(() => AddStickyNoteFromWeb(pageTitleForNote, currentPageUrl, boldFirstLine: true));
+            menuItems.Add(pageNoteItem);
+
             var savePdfItem = env.CreateContextMenuItem("📄 Sayfayı PDF Olarak Kaydet", null, CoreWebView2ContextMenuItemKind.Command);
             savePdfItem.CustomItemSelected += (_, _) => Dispatcher.BeginInvoke(() => _ = SaveCorePageAsPdfAsync(core, _activeTab?.Title));
             menuItems.Add(savePdfItem);
@@ -4766,6 +6321,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         _currentSidebarAppUrl = app.Url;
         SidebarDrawerTitleText.Text = $"{app.Icon} {app.Name}";
+        ClipboardDrawer.Visibility = Visibility.Collapsed;
         SidebarWebDrawer.Visibility = Visibility.Visible;
 
         if (_sidebarInitTask is null)
@@ -5054,7 +6610,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             new("📥 İndirilenleri Aç (Ctrl+J)", () => OpenHistoryDownloadsDrawer(true)),
             new("🌓 Tema Değiştir (Koyu / Açık)", () => ApplyTheme(!_sessionData.IsDarkTheme)),
             new("⚙️ Ayarlar Çekmecesini Aç", () => BtnSettings_Click(this, new RoutedEventArgs())),
-            new("✨ Gemini Asistan Panelini Aç", () => _ = EnsureGeminiPanelOpenAsync())
+            new("✨ Gemini Asistan Panelini Aç", () => _ = EnsureGeminiPanelOpenAsync()),
+            new("💻 Entegre Terminal (PowerShell / CMD) Aç / Kapat", ToggleTerminalDrawer)
         };
 
         if (_activeTab is not null && !_activeTab.IsHome && IsHttpOrHttpsUrl(_activeTab.Url))
@@ -5498,6 +7055,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (_activeTab is null || _activeTab.IsHome || !IsHttpOrHttpsUrl(_activeTab.Url))
         {
             BtnSiteShield.Visibility = Visibility.Collapsed;
+            BtnSiteNote.Visibility = Visibility.Collapsed;
             BtnOpenExternal.Visibility = Visibility.Collapsed;
             return;
         }
@@ -5506,12 +7064,29 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (string.IsNullOrEmpty(siteKey))
         {
             BtnSiteShield.Visibility = Visibility.Collapsed;
+            BtnSiteNote.Visibility = Visibility.Collapsed;
             BtnOpenExternal.Visibility = Visibility.Collapsed;
             return;
         }
 
         BtnOpenExternal.Visibility = Visibility.Visible;
         BtnSiteShield.Visibility = Visibility.Visible;
+        BtnSiteNote.Visibility = Visibility.Visible;
+
+        if (_sessionData.SiteNotes.TryGetValue(siteKey, out var siteNote) && !string.IsNullOrWhiteSpace(siteNote))
+        {
+            BtnSiteNote.Background = (Brush)Resources["AccentBrush"];
+            SiteNoteBadgeText.Text = "📝 Not";
+            SiteNoteBadgeText.Foreground = Brushes.White;
+            BtnSiteNote.ToolTip = $"Site Notu ({siteKey}):\n{siteNote}";
+        }
+        else
+        {
+            BtnSiteNote.Background = (Brush)Resources["SurfaceBgBrush"];
+            SiteNoteBadgeText.Text = "📝";
+            SiteNoteBadgeText.Foreground = (Brush)Resources["TextPrimaryBrush"];
+            BtnSiteNote.ToolTip = $"Bu site için kalıcı özel not ekle ({siteKey})";
+        }
 
         var isCompat = IsUrlCompatible(_activeTab.Url);
         if (isCompat)
@@ -5523,8 +7098,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         else
         {
             BtnSiteShield.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#059669"));
-            SiteShieldText.Text = "🛡️";
-            BtnSiteShield.ToolTip = $"Kalkan Açık ({siteKey})\nSite erişim engeli veriyorsa tıklayıp Uyumluluk Modu'na geçin.";
+            SiteShieldText.Text = _activeTab.BlockedCount > 0 ? $"🛡️ {_activeTab.BlockedCount}" : "🛡️";
+            var summary = _activeTab.GetBlockedSummaryText();
+            var blockLine = _activeTab.BlockedCount > 0
+                ? $"\nEngellenen reklam/izleyici: {_activeTab.BlockedCount}" + (string.IsNullOrEmpty(summary) ? string.Empty : $"\n({summary})")
+                : "\nEngellenen istek: 0";
+            BtnSiteShield.ToolTip = $"Kalkan Açık ({siteKey}){blockLine}\nSite erişim engeli veriyorsa tıklayıp Uyumluluk Modu'na geçin.";
         }
     }
 
@@ -6070,8 +7649,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             e.Handled = true;
             if (_activeTab?.WebView is not null)
             {
-                _activeTab.WebView.ZoomFactor = Math.Min(3.0, _activeTab.WebView.ZoomFactor + 0.1);
-                UpdateZoomBadge();
+                SetActiveTabZoom(_activeTab.WebView.ZoomFactor + 0.1);
             }
         }
         else if (ctrl && !shift && !alt && (e.Key == Key.OemMinus || e.Key == Key.Subtract))
@@ -6079,8 +7657,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             e.Handled = true;
             if (_activeTab?.WebView is not null)
             {
-                _activeTab.WebView.ZoomFactor = Math.Max(0.3, _activeTab.WebView.ZoomFactor - 0.1);
-                UpdateZoomBadge();
+                SetActiveTabZoom(_activeTab.WebView.ZoomFactor - 0.1);
             }
         }
         else if (ctrl && !shift && !alt && (e.Key == Key.D0 || e.Key == Key.NumPad0))
@@ -6088,9 +7665,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             e.Handled = true;
             if (_activeTab?.WebView is not null)
             {
-                _activeTab.WebView.ZoomFactor = 1.0;
-                UpdateZoomBadge();
+                SetActiveTabZoom(1.0);
             }
+        }
+        else if (ctrl && !shift && !alt && (e.Key == Key.Oem3 || e.Key == Key.Oem8))
+        {
+            e.Handled = true;
+            ToggleTerminalDrawer();
         }
         else if (e.Key == Key.Escape)
         {
@@ -6111,11 +7692,15 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         _sessionData.RememberTabs = ChkRememberTabs.IsChecked == true;
         _sessionData.IsAdBlockEnabled = ChkAdBlock.IsChecked == true;
+        _sessionData.IsCookieBannerBlockerEnabled = ChkCookieBannerBlocker.IsChecked == true;
         _sessionData.IsAntiFingerprintEnabled = ChkFingerprint.IsChecked == true;
         _sessionData.BlockAllCookies = ChkBlockCookies.IsChecked == true;
         _sessionData.AutoSleepInactiveTabs = ChkAutoSleepTabs.IsChecked == true;
         _sessionData.MinimizeToTrayOnClose = ChkMinimizeToTray.IsChecked == true;
+        _sessionData.ShowFinanceTicker = ChkShowFinanceTicker.IsChecked == true;
+        _sessionData.ShowRssFeed = ChkShowRssFeed.IsChecked == true;
         _sessionData.RunOnWindowsStartup = ChkRunOnStartup.IsChecked == true;
+        if (ScratchpadBox is not null) _sessionData.ScratchpadText = ScratchpadBox.Text;
 
         if (_sessionData.RememberTabs)
         {
@@ -6174,7 +7759,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         System.Windows.Interop.ComponentDispatcher.ThreadFilterMessage -= ComponentDispatcher_ThreadFilterMessage;
         _clockTimer.Stop();
+        DisposeAllTerminalSessions();
         CancelPendingSuggestions();
+        _financeSuggestCts?.Cancel();
+        _financeSuggestCts?.Dispose();
+        _financeSuggestCts = null;
         _cloudSyncDebounceCts?.Cancel();
         _cloudSyncDebounceCts?.Dispose();
         _cloudSyncDebounceCts = null;
@@ -6204,6 +7793,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         try { SidebarWebView.Dispose(); } catch { }
         try { GeminiWebView.Dispose(); } catch { }
+        try { LinkPreviewWebView.Dispose(); } catch { }
+        if (_clipboardListenerRegistered)
+        {
+            try
+            {
+                RemoveClipboardFormatListener(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+            }
+            catch { }
+            _clipboardListenerRegistered = false;
+        }
 
         SessionStorageService.CleanupIncognitoFolder();
     }
@@ -6219,6 +7818,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private void CloseAllOverlaysAndPopups()
     {
         SuggestionsPopup.IsOpen = false;
+        FinanceSuggestionsPopup.IsOpen = false;
         StopActiveFindSession(hideFindBar: true);
         SettingsDrawer.Visibility = Visibility.Collapsed;
         HistoryDownloadsDrawer.Visibility = Visibility.Collapsed;
@@ -6239,6 +7839,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         WeatherDetailModalOverlay.Visibility = Visibility.Collapsed;
         TabSearchModalOverlay.Visibility = Visibility.Collapsed;
         UpdateModalOverlay.Visibility = Visibility.Collapsed;
+        WallpaperModalOverlay.Visibility = Visibility.Collapsed;
+        SiteNoteModalOverlay.Visibility = Visibility.Collapsed;
+        if (LinkPreviewModalOverlay.Visibility == Visibility.Visible)
+        {
+            LinkPreviewModalOverlay.Visibility = Visibility.Collapsed;
+            try { LinkPreviewWebView.CoreWebView2?.Navigate("about:blank"); } catch { }
+        }
         _editingNoteItem = null;
         _reminderNoteItem = null;
         _editingPasswordItem = null;
@@ -6516,8 +8123,20 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Location = _sessionData.Location,
             IsDarkTheme = _sessionData.IsDarkTheme,
             IsAdBlockEnabled = _sessionData.IsAdBlockEnabled,
+            IsCookieBannerBlockerEnabled = _sessionData.IsCookieBannerBlockerEnabled,
             BlockAllCookies = _sessionData.BlockAllCookies,
             IsAntiFingerprintEnabled = _sessionData.IsAntiFingerprintEnabled,
+            DashboardBgMode = _sessionData.DashboardBgMode,
+            DashboardBgColor = _sessionData.DashboardBgColor,
+            AccentColorHex = _sessionData.AccentColorHex,
+            SiteZoomLevels = _sessionData.SiteZoomLevels,
+            SiteNotes = _sessionData.SiteNotes,
+            ShowFinanceTicker = _sessionData.ShowFinanceTicker,
+            FinanceSymbols = _sessionData.FinanceSymbols,
+            ShowRssFeed = _sessionData.ShowRssFeed,
+            RssFeeds = _sessionData.RssFeeds,
+            DashboardColumns = _sessionData.DashboardColumns,
+            DashboardModules = _sessionData.DashboardModules,
             RememberTabs = _sessionData.RememberTabs,
             MinimizeToTrayOnClose = _sessionData.MinimizeToTrayOnClose,
             AutoSleepInactiveTabs = _sessionData.AutoSleepInactiveTabs,
@@ -6542,8 +8161,23 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             _sessionData.Location = cloud.Location ?? new LocationConfig();
             _sessionData.IsDarkTheme = cloud.IsDarkTheme;
             _sessionData.IsAdBlockEnabled = cloud.IsAdBlockEnabled;
+            _sessionData.IsCookieBannerBlockerEnabled = cloud.IsCookieBannerBlockerEnabled;
             _sessionData.BlockAllCookies = cloud.BlockAllCookies;
             _sessionData.IsAntiFingerprintEnabled = cloud.IsAntiFingerprintEnabled;
+            _sessionData.DashboardBgMode = string.IsNullOrWhiteSpace(cloud.DashboardBgMode) ? "default" : cloud.DashboardBgMode;
+            _sessionData.DashboardBgColor = string.IsNullOrWhiteSpace(cloud.DashboardBgColor) ? "#0F766E" : cloud.DashboardBgColor;
+            _sessionData.AccentColorHex = cloud.AccentColorHex ?? string.Empty;
+            _sessionData.SiteZoomLevels = cloud.SiteZoomLevels ?? new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            _sessionData.SiteNotes = cloud.SiteNotes ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            _sessionData.ShowFinanceTicker = cloud.ShowFinanceTicker;
+            if (cloud.FinanceSymbols is { Count: > 0 }) _sessionData.FinanceSymbols = cloud.FinanceSymbols;
+            _sessionData.ShowRssFeed = cloud.ShowRssFeed;
+            if (cloud.RssFeeds is not null) _sessionData.RssFeeds = cloud.RssFeeds;
+            if (cloud.DashboardColumns is >= 1 and <= 3) _sessionData.DashboardColumns = cloud.DashboardColumns;
+            _sessionData.DashboardModules = SessionStorageService.EnsureAllDashboardModules(
+                cloud.DashboardModules,
+                _sessionData.ShowFinanceTicker,
+                _sessionData.ShowRssFeed);
             _sessionData.RememberTabs = cloud.RememberTabs;
             _sessionData.MinimizeToTrayOnClose = cloud.MinimizeToTrayOnClose;
             _sessionData.AutoSleepInactiveTabs = cloud.AutoSleepInactiveTabs;
@@ -6555,11 +8189,1203 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             ApplyTheme(_sessionData.IsDarkTheme);
             _ = LoadSidebarFaviconsAsync();
             _ = RefreshWeatherAndPrayerAsync();
+            _ = RefreshFinanceTickersAsync();
+            _ = RefreshRssFeedsAsync();
         }
         finally
         {
             _isApplyingCloudSync = false;
         }
+    }
+
+    // --- GENEL SES KONTROLÜ, SİTE NOTU, ÖNİZLEME, PANO, PİYASALAR, RSS ---
+
+    private void BtnGlobalMute_Click(object sender, RoutedEventArgs e)
+    {
+        _isGlobalMuteActive = !_isGlobalMuteActive;
+        if (GlobalMuteIconText is not null)
+        {
+            GlobalMuteIconText.Text = _isGlobalMuteActive ? "🔇" : "🔊";
+        }
+        if (BtnGlobalMute is not null)
+        {
+            BtnGlobalMute.Background = _isGlobalMuteActive
+                ? CreateFrozenBrush("#DC2626")
+                : (Brush)Resources["SurfaceBgBrush"];
+            BtnGlobalMute.ToolTip = _isGlobalMuteActive
+                ? "Tüm Sekmeler Susturuldu (Açmak için tıklayın)"
+                : "Tüm Sekmelerin Sesini Sustur";
+        }
+
+        foreach (var tab in _tabs)
+        {
+            if (tab.WebView?.CoreWebView2 is not null)
+            {
+                tab.WebView.CoreWebView2.IsMuted = _isGlobalMuteActive;
+                tab.IsMuted = _isGlobalMuteActive;
+            }
+        }
+    }
+
+    private void BtnSiteNote_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeTab is null || _activeTab.IsHome || !IsHttpOrHttpsUrl(_activeTab.Url)) return;
+        var siteKey = WebViewPrivacyService.NormalizeSiteKey(_activeTab.Url);
+        if (string.IsNullOrEmpty(siteKey)) return;
+
+        _editingSiteNoteKey = siteKey;
+        SiteNoteModalTitle.Text = $"📝 Site Notu — {siteKey}";
+        SiteNoteTextBox.Text = _sessionData.SiteNotes.TryGetValue(siteKey, out var existing) ? existing : string.Empty;
+        SetModalsWebVisibility(false);
+        SiteNoteModalOverlay.Visibility = Visibility.Visible;
+        SiteNoteTextBox.Focus();
+        SiteNoteTextBox.CaretIndex = SiteNoteTextBox.Text.Length;
+    }
+
+    private void BtnCloseSiteNoteModal_Click(object sender, RoutedEventArgs e)
+    {
+        SiteNoteModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(true);
+    }
+
+    private void BtnSaveSiteNote_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_editingSiteNoteKey)) return;
+        var text = SiteNoteTextBox.Text.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            _sessionData.SiteNotes.Remove(_editingSiteNoteKey);
+        }
+        else
+        {
+            _sessionData.SiteNotes[_editingSiteNoteKey] = text;
+        }
+        SiteNoteModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(true);
+        UpdateSiteShieldAndExternalButtons();
+        SaveCurrentSessionState();
+    }
+
+    private void BtnDeleteSiteNote_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(_editingSiteNoteKey))
+        {
+            _sessionData.SiteNotes.Remove(_editingSiteNoteKey);
+        }
+        SiteNoteModalOverlay.Visibility = Visibility.Collapsed;
+        SetModalsWebVisibility(true);
+        UpdateSiteShieldAndExternalButtons();
+        SaveCurrentSessionState();
+    }
+
+    private async Task OpenLinkPreviewAsync(string url, string titleHint)
+    {
+        if (!IsHttpOrHttpsUrl(url)) return;
+        _currentLinkPreviewUrl = url;
+        LinkPreviewTitleText.Text = string.IsNullOrWhiteSpace(titleHint) ? "👁️ Bağlantı Önizleme" : $"👁️ {titleHint}";
+        LinkPreviewUrlText.Text = url;
+        SetModalsWebVisibility(false);
+        LinkPreviewModalOverlay.Visibility = Visibility.Visible;
+
+        _linkPreviewInitTask ??= InitializeLinkPreviewWebViewAsync();
+        try
+        {
+            await _linkPreviewInitTask;
+        }
+        catch
+        {
+            _linkPreviewInitTask = null;
+            return;
+        }
+
+        LinkPreviewWebView.CoreWebView2?.Navigate(url);
+    }
+
+    private async Task InitializeLinkPreviewWebViewAsync()
+    {
+        var env = _defaultEnv ?? await CoreWebView2Environment.CreateAsync(null, SessionStorageService.GetUserDataFolder(false));
+        await LinkPreviewWebView.EnsureCoreWebView2Async(env);
+        if (LinkPreviewWebView.CoreWebView2 is { } core)
+        {
+            core.DocumentTitleChanged += (_, _) => Dispatcher.BeginInvoke(() =>
+            {
+                if (!string.IsNullOrWhiteSpace(core.DocumentTitle) &&
+                    LinkPreviewModalOverlay.Visibility == Visibility.Visible)
+                {
+                    LinkPreviewTitleText.Text = $"👁️ {core.DocumentTitle}";
+                }
+            });
+            await WebViewPrivacyService.ConfigureCoreWebViewAsync(
+                core,
+                () => ChkAdBlock.IsChecked == true,
+                () => ChkBlockCookies.IsChecked == true,
+                () => ChkFingerprint.IsChecked == true,
+                IsUrlCompatible,
+                isCookieBannerBlockerEnabled: () => ChkCookieBannerBlocker.IsChecked == true);
+        }
+    }
+
+    private async void BtnOpenPreviewInTab_Click(object sender, RoutedEventArgs e)
+    {
+        var url = _currentLinkPreviewUrl;
+        BtnCloseLinkPreview_Click(sender, e);
+        if (IsHttpOrHttpsUrl(url))
+        {
+            await CreateTabAsync(url, _activeTab?.GroupId ?? "general", _activeTab?.IsIncognito ?? false, switchTo: true);
+        }
+    }
+
+    private void BtnCloseLinkPreview_Click(object sender, RoutedEventArgs e)
+    {
+        LinkPreviewModalOverlay.Visibility = Visibility.Collapsed;
+        try { LinkPreviewWebView.CoreWebView2?.Navigate("about:blank"); } catch { }
+        SetModalsWebVisibility(true);
+    }
+
+    private void BtnToggleClipboardDrawer_Click(object sender, RoutedEventArgs e)
+    {
+        var opening = ClipboardDrawer.Visibility != Visibility.Visible;
+        if (opening)
+        {
+            SidebarWebDrawer.Visibility = Visibility.Collapsed;
+            ClipboardDrawer.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ClipboardDrawer.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void BtnCloseClipboardDrawer_Click(object sender, RoutedEventArgs e)
+        => ClipboardDrawer.Visibility = Visibility.Collapsed;
+
+    private void ScratchpadBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isInitializingSession) return;
+        _sessionData.ScratchpadText = ScratchpadBox.Text;
+    }
+
+    private void BtnScratchpadToNote_Click(object sender, RoutedEventArgs e)
+    {
+        var txt = ScratchpadBox.Text.Trim();
+        if (string.IsNullOrEmpty(txt)) return;
+        AddStickyNoteFromWeb(txt, string.Empty, boldFirstLine: false);
+    }
+
+    private void BtnCopyClipboardEntry_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is ClipboardHistoryEntry entry)
+        {
+            try { Clipboard.SetText(entry.Text); } catch { }
+        }
+    }
+
+    private void ClipboardEntryText_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.Tag is ClipboardHistoryEntry entry)
+        {
+            try { Clipboard.SetText(entry.Text); } catch { }
+        }
+    }
+
+    private void BtnClipboardEntryToNote_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is ClipboardHistoryEntry entry)
+        {
+            AddStickyNoteFromWeb(entry.Text, string.Empty, boldFirstLine: false);
+        }
+    }
+
+    private void BtnDeleteClipboardEntry_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is ClipboardHistoryEntry entry)
+        {
+            _clipboardHistory.Remove(entry);
+        }
+    }
+
+    private void BtnClearClipboardHistory_Click(object sender, RoutedEventArgs e)
+        => _clipboardHistory.Clear();
+
+    private void DashboardWidgetToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializingSession) return;
+        UpdateDashboardWidgetsVisibility();
+        SaveCurrentSessionState();
+    }
+
+    private void UpdateDashboardWidgetsVisibility()
+    {
+        var financeMod = GetModuleConfig("finance");
+        if (financeMod is not null && ChkShowFinanceTicker is not null)
+        {
+            financeMod.IsVisible = ChkShowFinanceTicker.IsChecked == true;
+        }
+        var rssMod = GetModuleConfig("rss");
+        if (rssMod is not null && ChkShowRssFeed is not null)
+        {
+            rssMod.IsVisible = ChkShowRssFeed.IsChecked == true;
+        }
+        ReflowDashboardModules();
+    }
+
+    private async Task RefreshFinanceTickersAsync()
+    {
+        if (_sessionData.FinanceSymbols.Count == 0)
+        {
+            _financeTickers.Clear();
+            return;
+        }
+        var items = await DashboardApiService.FetchFinanceTickersAsync(_sessionData.FinanceSymbols);
+        _financeTickers.Clear();
+        foreach (var item in items) _financeTickers.Add(item);
+    }
+
+    private async void FinanceSymbolInputBox_GotFocus(object sender, RoutedEventArgs e)
+    {
+        await UpdateFinanceSuggestionsAsync(FinanceSymbolInputBox.Text);
+    }
+
+    private void FinanceSymbolInputBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!FinanceSuggestionsListBox.IsKeyboardFocusWithin && !FinanceSymbolInputBox.IsKeyboardFocusWithin)
+            {
+                FinanceSuggestionsPopup.IsOpen = false;
+            }
+        }, DispatcherPriority.Background);
+    }
+
+    private async void FinanceSymbolInputBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        await UpdateFinanceSuggestionsAsync(FinanceSymbolInputBox.Text);
+    }
+
+    private async Task UpdateFinanceSuggestionsAsync(string? rawQuery)
+    {
+        _financeSuggestCts?.Cancel();
+        _financeSuggestCts?.Dispose();
+        _financeSuggestCts = new CancellationTokenSource();
+        var ct = _financeSuggestCts.Token;
+
+        var query = (rawQuery ?? string.Empty).Trim();
+        var instant = DashboardApiService.GetCuratedFinanceSuggestions(query, limit: 8);
+        ShowFinanceSuggestions(instant);
+
+        if (query.Length < 2) return;
+
+        try
+        {
+            await Task.Delay(220, ct);
+            var combined = await DashboardApiService.SearchFinanceSymbolsAsync(query, ct);
+            if (!ct.IsCancellationRequested && FinanceSymbolInputBox.IsKeyboardFocusWithin)
+            {
+                ShowFinanceSuggestions(combined);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private void ShowFinanceSuggestions(List<DashboardApiService.FinanceSuggestion> items)
+    {
+        if (items.Count == 0)
+        {
+            FinanceSuggestionsPopup.IsOpen = false;
+            return;
+        }
+        FinanceSuggestionsListBox.ItemsSource = items;
+        FinanceSuggestionsListBox.SelectedIndex = 0;
+        FinanceSuggestionsPopup.IsOpen = true;
+    }
+
+    private void FinanceSymbolInputBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Down && FinanceSuggestionsPopup.IsOpen && FinanceSuggestionsListBox.Items.Count > 0)
+        {
+            var next = Math.Min(FinanceSuggestionsListBox.SelectedIndex + 1, FinanceSuggestionsListBox.Items.Count - 1);
+            FinanceSuggestionsListBox.SelectedIndex = next;
+            FinanceSuggestionsListBox.ScrollIntoView(FinanceSuggestionsListBox.SelectedItem);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Up && FinanceSuggestionsPopup.IsOpen && FinanceSuggestionsListBox.Items.Count > 0)
+        {
+            var prev = Math.Max(FinanceSuggestionsListBox.SelectedIndex - 1, 0);
+            FinanceSuggestionsListBox.SelectedIndex = prev;
+            FinanceSuggestionsListBox.ScrollIntoView(FinanceSuggestionsListBox.SelectedItem);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && FinanceSuggestionsPopup.IsOpen)
+        {
+            FinanceSuggestionsPopup.IsOpen = false;
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            if (FinanceSuggestionsPopup.IsOpen &&
+                FinanceSuggestionsListBox.SelectedItem is DashboardApiService.FinanceSuggestion picked)
+            {
+                _ = AddValidatedFinanceSymbolAsync(picked.Symbol, alreadyVerified: true);
+            }
+            else
+            {
+                BtnAddFinanceSymbol_Click(sender, e);
+            }
+        }
+    }
+
+    private void FinanceSuggestionsListBox_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (FinanceSuggestionsListBox.SelectedItem is DashboardApiService.FinanceSuggestion picked)
+        {
+            _ = AddValidatedFinanceSymbolAsync(picked.Symbol, alreadyVerified: true);
+        }
+    }
+
+    private void FinanceSuggestionsListBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter &&
+            FinanceSuggestionsListBox.SelectedItem is DashboardApiService.FinanceSuggestion picked)
+        {
+            e.Handled = true;
+            _ = AddValidatedFinanceSymbolAsync(picked.Symbol, alreadyVerified: true);
+        }
+        else if (e.Key == Key.Escape)
+        {
+            FinanceSuggestionsPopup.IsOpen = false;
+            FinanceSymbolInputBox.Focus();
+            e.Handled = true;
+        }
+    }
+
+    private void BtnAddFinanceSymbol_Click(object sender, RoutedEventArgs e)
+    {
+        var input = FinanceSymbolInputBox.Text.Trim();
+        if (string.IsNullOrEmpty(input)) return;
+        _ = AddValidatedFinanceSymbolAsync(input, alreadyVerified: false);
+    }
+
+    private async Task AddValidatedFinanceSymbolAsync(string rawInput, bool alreadyVerified)
+    {
+        FinanceSuggestionsPopup.IsOpen = false;
+        _financeSuggestCts?.Cancel();
+
+        if (BtnAddFinanceSymbol is not null) BtnAddFinanceSymbol.IsEnabled = false;
+        try
+        {
+            string? resolved = alreadyVerified
+                ? rawInput.Trim().ToUpperInvariant()
+                : await DashboardApiService.ResolveAndValidateFinanceSymbolAsync(rawInput);
+
+            if (string.IsNullOrEmpty(resolved))
+            {
+                MessageBox.Show(
+                    $"'{rawInput}' için geçerli bir piyasa verisi bulunamadı.\nYazarken açılan listeden seçin veya geçerli bir sembol girin (örn: USD/TRY, GAU/TRY, THYAO.IS, AAPL).",
+                    "Piyasalar",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                FinanceSymbolInputBox.Focus();
+                FinanceSymbolInputBox.SelectAll();
+                return;
+            }
+
+            if (!_sessionData.FinanceSymbols.Contains(resolved, StringComparer.OrdinalIgnoreCase))
+            {
+                _sessionData.FinanceSymbols.Add(resolved);
+                SaveCurrentSessionState();
+            }
+            FinanceSymbolInputBox.Clear();
+            await RefreshFinanceTickersAsync();
+        }
+        finally
+        {
+            if (BtnAddFinanceSymbol is not null) BtnAddFinanceSymbol.IsEnabled = true;
+        }
+    }
+
+    private void BtnRemoveFinanceSymbol_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is FinanceTickerItem item)
+        {
+            _sessionData.FinanceSymbols.RemoveAll(s => string.Equals(s, item.Symbol, StringComparison.OrdinalIgnoreCase));
+            _financeTickers.Remove(item);
+            SaveCurrentSessionState();
+        }
+    }
+
+    private void BtnRefreshFinance_Click(object sender, RoutedEventArgs e) => _ = RefreshFinanceTickersAsync();
+
+    private void FinanceTicker_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is Visual dep && FindVisualParent<Button>(dep) is not null)
+        {
+            _financeDragPendingItem = null;
+            return;
+        }
+        if (sender is FrameworkElement fe && fe.DataContext is FinanceTickerItem item)
+        {
+            _financeDragPendingItem = item;
+            _financeDragStartPoint = e.GetPosition(null);
+        }
+        else
+        {
+            _financeDragPendingItem = null;
+        }
+    }
+
+    private void FinanceTicker_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            _financeDragPendingItem = null;
+            return;
+        }
+        if (sender is not FrameworkElement fe || fe.DataContext is not FinanceTickerItem item || _financeDragPendingItem != item)
+        {
+            return;
+        }
+
+        var diff = _financeDragStartPoint - e.GetPosition(null);
+        if (Math.Abs(diff.X) > SystemParameters.MinimumHorizontalDragDistance ||
+            Math.Abs(diff.Y) > SystemParameters.MinimumVerticalDragDistance)
+        {
+            _financeDragPendingItem = null;
+            item.IsDragging = true;
+            try
+            {
+                DragDrop.DoDragDrop(fe, item, DragDropEffects.Move);
+            }
+            finally
+            {
+                item.IsDragging = false;
+                foreach (var t in _financeTickers) t.IsDragTarget = false;
+            }
+        }
+    }
+
+    private void FinanceTicker_DragEnter(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(typeof(FinanceTickerItem)) is FinanceTickerItem source &&
+            sender is FrameworkElement fe && fe.DataContext is FinanceTickerItem target &&
+            source != target)
+        {
+            target.IsDragTarget = true;
+        }
+    }
+
+    private void FinanceTicker_DragLeave(object sender, DragEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.DataContext is FinanceTickerItem target)
+        {
+            target.IsDragTarget = false;
+        }
+    }
+
+    private void FinanceTicker_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(typeof(FinanceTickerItem)) ? DragDropEffects.Move : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void FinanceTicker_Drop(object sender, DragEventArgs e)
+    {
+        foreach (var t in _financeTickers)
+        {
+            t.IsDragging = false;
+            t.IsDragTarget = false;
+        }
+
+        if (e.Data.GetData(typeof(FinanceTickerItem)) is not FinanceTickerItem source) return;
+        if (sender is not FrameworkElement fe || fe.DataContext is not FinanceTickerItem target) return;
+        if (source == target) return;
+
+        var oldIdx = _financeTickers.IndexOf(source);
+        var newIdx = _financeTickers.IndexOf(target);
+        if (oldIdx >= 0 && newIdx >= 0 && oldIdx != newIdx)
+        {
+            _financeTickers.Move(oldIdx, newIdx);
+            _sessionData.FinanceSymbols = _financeTickers.Select(t => t.Symbol).ToList();
+            SaveCurrentSessionState();
+        }
+    }
+
+    private async Task RefreshRssFeedsAsync()
+    {
+        _rssSources.Clear();
+        foreach (var src in _sessionData.RssFeeds) _rssSources.Add(src);
+
+        if (_sessionData.RssFeeds.Count == 0)
+        {
+            _rssArticles.Clear();
+            ApplyRssFilter();
+            return;
+        }
+
+        var tasks = _sessionData.RssFeeds.Select(async src =>
+        {
+            var (feedTitle, articles) = await DashboardApiService.FetchRssFeedAsync(src);
+            if (string.IsNullOrWhiteSpace(src.Title) && !string.IsNullOrWhiteSpace(feedTitle))
+            {
+                src.Title = feedTitle;
+            }
+            return articles;
+        });
+
+        var allLists = await Task.WhenAll(tasks);
+        _rssArticles.Clear();
+        foreach (var article in allLists.SelectMany(x => x).OrderByDescending(x => x.PublishedAt))
+        {
+            _rssArticles.Add(article);
+        }
+        _rssSources.Clear();
+        foreach (var src in _sessionData.RssFeeds) _rssSources.Add(src);
+        ApplyRssFilter();
+    }
+
+    private void ApplyRssFilter()
+    {
+        _filteredRssArticles.Clear();
+        foreach (var art in _rssArticles)
+        {
+            if (string.IsNullOrEmpty(_rssFilterSourceId) ||
+                string.Equals(art.SourceId, _rssFilterSourceId, StringComparison.Ordinal))
+            {
+                _filteredRssArticles.Add(art);
+                if (_filteredRssArticles.Count >= 16) break;
+            }
+        }
+        if (BtnRssFilterAll is not null)
+        {
+            var isAll = string.IsNullOrEmpty(_rssFilterSourceId);
+            BtnRssFilterAll.Background = isAll ? (Brush)Resources["AccentBrush"] : (Brush)Resources["SurfaceBgBrush"];
+            BtnRssFilterAll.Foreground = isAll ? Brushes.White : (Brush)Resources["TextPrimaryBrush"];
+        }
+    }
+
+    private void RssInputBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) BtnAddRssFeed_Click(sender, e);
+    }
+
+    private async void BtnAddRssFeed_Click(object sender, RoutedEventArgs e)
+    {
+        var url = RssUrlInputBox.Text.Trim();
+        if (string.IsNullOrEmpty(url)) return;
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            url = "https://" + url;
+        }
+        if (!IsHttpOrHttpsUrl(url))
+        {
+            MessageBox.Show("Geçerli bir RSS adresi girin.", "RSS Akışı", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var title = RssTitleInputBox.Text.Trim();
+        if (string.IsNullOrEmpty(title) && Uri.TryCreate(url, UriKind.Absolute, out var u))
+        {
+            title = u.Host.Replace("www.", string.Empty, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var newSource = new RssFeedSource { Title = title, Url = url };
+        _sessionData.RssFeeds.Add(newSource);
+        RssTitleInputBox.Clear();
+        RssUrlInputBox.Clear();
+        SaveCurrentSessionState();
+        await RefreshRssFeedsAsync();
+    }
+
+    private void BtnRemoveRssFeed_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is RssFeedSource src)
+        {
+            _sessionData.RssFeeds.RemoveAll(f => f.Id == src.Id);
+            if (_rssFilterSourceId == src.Id) _rssFilterSourceId = string.Empty;
+            SaveCurrentSessionState();
+            _ = RefreshRssFeedsAsync();
+        }
+    }
+
+    private void RssSourceChip_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.Tag is RssFeedSource src)
+        {
+            _rssFilterSourceId = _rssFilterSourceId == src.Id ? string.Empty : src.Id;
+            ApplyRssFilter();
+        }
+    }
+
+    private void BtnFilterRssSource_Click(object sender, RoutedEventArgs e)
+    {
+        _rssFilterSourceId = string.Empty;
+        ApplyRssFilter();
+    }
+
+    private void BtnRefreshRss_Click(object sender, RoutedEventArgs e) => _ = RefreshRssFeedsAsync();
+
+    private async void RssArticle_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.Tag is RssArticleItem article && IsHttpOrHttpsUrl(article.Url))
+        {
+            await CreateTabAsync(article.Url, _activeTab?.GroupId ?? "general", _activeTab?.IsIncognito ?? false, switchTo: true);
+        }
+    }
+
+    // --- MODÜLER ANA SAYFA: SÜRÜKLE-BIRAK, TAM GENİŞLİK, OTOMATİK DÜZENLE & SIRALA ---
+
+    private DashboardModuleConfig? GetModuleConfig(string? id) =>
+        string.IsNullOrEmpty(id)
+            ? null
+            : _sessionData.DashboardModules.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
+
+    private Border? GetDashboardModuleElement(string id) => id.ToLowerInvariant() switch
+    {
+        "hero" => ModuleHero,
+        "finance" => FinanceTickerBar,
+        "bookmarks" => ModuleBookmarks,
+        "reminders" => ModuleReminders,
+        "notes" => ModuleNotes,
+        "rss" => RssFeedCard,
+        _ => null
+    };
+
+    private static string GetDashboardModuleTitle(string id) => id.ToLowerInvariant() switch
+    {
+        "hero" => "Hava, Saat & Vakitler",
+        "finance" => "Piyasalar",
+        "bookmarks" => "Hızlı Yer İmleri",
+        "reminders" => "Zamanlı Hatırlatıcılar",
+        "notes" => "Yapışkan Notlar",
+        "rss" => "RSS Haber Akışı",
+        _ => id
+    };
+
+    private void ReflowDashboardModules()
+    {
+        if (DashboardModulesGrid is null) return;
+
+        _sessionData.DashboardModules = SessionStorageService.EnsureAllDashboardModules(
+            _sessionData.DashboardModules,
+            _sessionData.ShowFinanceTicker,
+            _sessionData.ShowRssFeed);
+
+        int cols = Math.Clamp(_sessionData.DashboardColumns, 1, 3);
+        DashboardModulesGrid.ColumnDefinitions.Clear();
+        for (int c = 0; c < cols; c++)
+        {
+            if (c > 0) DashboardModulesGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+            DashboardModulesGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        }
+
+        DashboardModulesGrid.RowDefinitions.Clear();
+        int row = 0;
+        int col = 0;
+        int totalGridCols = cols * 2 - 1;
+
+        foreach (var mod in _sessionData.DashboardModules)
+        {
+            var el = GetDashboardModuleElement(mod.Id);
+            if (el is null) continue;
+
+            if (!mod.IsVisible)
+            {
+                el.Visibility = Visibility.Collapsed;
+                continue;
+            }
+            el.Visibility = Visibility.Visible;
+
+            if (mod.IsFullWidth || cols == 1)
+            {
+                if (col > 0)
+                {
+                    row++;
+                    col = 0;
+                }
+                while (DashboardModulesGrid.RowDefinitions.Count <= row)
+                {
+                    DashboardModulesGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                }
+                Grid.SetRow(el, row);
+                Grid.SetColumn(el, 0);
+                Grid.SetColumnSpan(el, totalGridCols);
+                el.Margin = new Thickness(0, 0, 0, 18);
+                row++;
+                col = 0;
+            }
+            else
+            {
+                while (DashboardModulesGrid.RowDefinitions.Count <= row)
+                {
+                    DashboardModulesGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                }
+                Grid.SetRow(el, row);
+                Grid.SetColumn(el, col * 2);
+                Grid.SetColumnSpan(el, 1);
+                el.Margin = new Thickness(0, 0, 0, 18);
+                col++;
+                if (col >= cols)
+                {
+                    col = 0;
+                    row++;
+                }
+            }
+        }
+    }
+
+    private void ModuleHero_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (HeroInnerGrid is null || HeroWeatherPanel is null || HeroClockPanel is null || HeroPrayerPanel is null) return;
+        bool compact = e.NewSize.Width < 920;
+
+        if (compact)
+        {
+            HeroCol0.Width = new GridLength(1, GridUnitType.Star);
+            HeroCol1.Width = GridLength.Auto;
+            HeroCol2.Width = GridLength.Auto;
+            Grid.SetRow(HeroWeatherPanel, 0); Grid.SetColumn(HeroWeatherPanel, 0); Grid.SetColumnSpan(HeroWeatherPanel, 3);
+            Grid.SetRow(HeroClockPanel, 1); Grid.SetColumn(HeroClockPanel, 0); Grid.SetColumnSpan(HeroClockPanel, 3);
+            Grid.SetRow(HeroPrayerPanel, 2); Grid.SetColumn(HeroPrayerPanel, 0); Grid.SetColumnSpan(HeroPrayerPanel, 3);
+            HeroWeatherPanel.Margin = new Thickness(0, 0, 0, 14);
+            HeroClockPanel.Margin = new Thickness(0, 0, 0, 14);
+            HeroPrayerPanel.Margin = new Thickness(0);
+            ClockTimeText.FontSize = 38;
+        }
+        else
+        {
+            HeroCol0.Width = new GridLength(1.1, GridUnitType.Star);
+            HeroCol1.Width = new GridLength(1.3, GridUnitType.Star);
+            HeroCol2.Width = new GridLength(1.5, GridUnitType.Star);
+            Grid.SetRow(HeroWeatherPanel, 0); Grid.SetColumn(HeroWeatherPanel, 0); Grid.SetColumnSpan(HeroWeatherPanel, 1);
+            Grid.SetRow(HeroClockPanel, 0); Grid.SetColumn(HeroClockPanel, 1); Grid.SetColumnSpan(HeroClockPanel, 1);
+            Grid.SetRow(HeroPrayerPanel, 0); Grid.SetColumn(HeroPrayerPanel, 2); Grid.SetColumnSpan(HeroPrayerPanel, 1);
+            HeroWeatherPanel.Margin = new Thickness(0, 0, 16, 0);
+            HeroClockPanel.Margin = new Thickness(0);
+            HeroPrayerPanel.Margin = new Thickness(18, 0, 0, 0);
+            ClockTimeText.FontSize = 56;
+        }
+    }
+
+    private void RssFeedCard_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (RssArticlesItemsControl is null) return;
+        var ug = FindVisualChild<System.Windows.Controls.Primitives.UniformGrid>(RssArticlesItemsControl);
+        if (ug is null) return;
+        ug.Columns = e.NewSize.Width < 680 ? 1 : (e.NewSize.Width > 1380 ? 3 : 2);
+    }
+
+    private static bool IsInteractiveInputControl(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source is Button or TextBox or RichTextBox or CheckBox or ComboBox or DatePicker or System.Windows.Controls.Primitives.ToggleButton or Slider)
+            {
+                return true;
+            }
+            source = source is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(source)
+                : LogicalTreeHelper.GetParent(source);
+        }
+        return false;
+    }
+
+    private static Border? FindDashboardModuleBorder(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source is Border b && b.Tag is string tag &&
+                tag is "hero" or "finance" or "bookmarks" or "reminders" or "notes" or "rss")
+            {
+                return b;
+            }
+            source = source is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(source)
+                : LogicalTreeHelper.GetParent(source);
+        }
+        return null;
+    }
+
+    private void DashboardModuleHeader_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject dep && IsInteractiveInputControl(dep))
+        {
+            _moduleDragPendingId = null;
+            return;
+        }
+
+        var moduleBorder = FindDashboardModuleBorder(sender as DependencyObject);
+        if (moduleBorder?.Tag is string modId)
+        {
+            _moduleDragPendingId = modId;
+            _moduleDragStartPoint = e.GetPosition(null);
+        }
+        else
+        {
+            _moduleDragPendingId = null;
+        }
+    }
+
+    private void DashboardModuleHeader_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            _moduleDragPendingId = null;
+            return;
+        }
+        if (string.IsNullOrEmpty(_moduleDragPendingId)) return;
+
+        var moduleBorder = FindDashboardModuleBorder(sender as DependencyObject);
+        if (moduleBorder?.Tag is not string modId || modId != _moduleDragPendingId) return;
+
+        var diff = _moduleDragStartPoint - e.GetPosition(null);
+        if (Math.Abs(diff.X) > SystemParameters.MinimumHorizontalDragDistance ||
+            Math.Abs(diff.Y) > SystemParameters.MinimumVerticalDragDistance)
+        {
+            _moduleDragPendingId = null;
+            moduleBorder.Opacity = 0.45;
+            try
+            {
+                DragDrop.DoDragDrop(moduleBorder, new DashboardModuleDrag(modId), DragDropEffects.Move);
+            }
+            finally
+            {
+                ResetDashboardModuleDragVisuals();
+            }
+        }
+    }
+
+    private void ResetDashboardModuleDragVisuals()
+    {
+        var defaultBorder = (Brush)Resources["BorderBrushSubtle"];
+        foreach (var mod in _sessionData.DashboardModules)
+        {
+            var el = GetDashboardModuleElement(mod.Id);
+            if (el is null) continue;
+            el.Opacity = 1.0;
+            el.BorderBrush = defaultBorder;
+            el.BorderThickness = new Thickness(1);
+        }
+    }
+
+    private void DashboardModule_DragEnter(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(typeof(DashboardModuleDrag))) return;
+        if (e.Data.GetData(typeof(DashboardModuleDrag)) is DashboardModuleDrag drag &&
+            sender is Border targetBorder &&
+            targetBorder.Tag is string targetId &&
+            drag.ModuleId != targetId)
+        {
+            targetBorder.BorderBrush = (Brush)Resources["AccentBrush"];
+            targetBorder.BorderThickness = new Thickness(2.5);
+        }
+    }
+
+    private void DashboardModule_DragLeave(object sender, DragEventArgs e)
+    {
+        if (sender is Border targetBorder)
+        {
+            targetBorder.BorderBrush = (Brush)Resources["BorderBrushSubtle"];
+            targetBorder.BorderThickness = new Thickness(1);
+        }
+    }
+
+    private void DashboardModule_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(typeof(DashboardModuleDrag)))
+        {
+            e.Effects = DragDropEffects.Move;
+            e.Handled = true;
+        }
+    }
+
+    private void DashboardModule_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(typeof(DashboardModuleDrag)) is not DashboardModuleDrag drag) return;
+        e.Handled = true;
+        ResetDashboardModuleDragVisuals();
+
+        if (sender is not Border targetBorder || targetBorder.Tag is not string targetId) return;
+        MoveDashboardModule(drag.ModuleId, targetId);
+    }
+
+    private void HomePageOverlay_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(typeof(DashboardModuleDrag)))
+        {
+            e.Effects = DragDropEffects.Move;
+            e.Handled = true;
+        }
+    }
+
+    private void HomePageOverlay_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(typeof(DashboardModuleDrag)) is not DashboardModuleDrag drag) return;
+        e.Handled = true;
+        ResetDashboardModuleDragVisuals();
+
+        var oldIdx = _sessionData.DashboardModules.FindIndex(m => m.Id == drag.ModuleId);
+        if (oldIdx < 0 || oldIdx == _sessionData.DashboardModules.Count - 1) return;
+
+        var item = _sessionData.DashboardModules[oldIdx];
+        _sessionData.DashboardModules.RemoveAt(oldIdx);
+        _sessionData.DashboardModules.Add(item);
+        ReflowDashboardModules();
+        SaveCurrentSessionState();
+    }
+
+    private void MoveDashboardModule(string sourceId, string targetId)
+    {
+        if (string.Equals(sourceId, targetId, StringComparison.OrdinalIgnoreCase)) return;
+        var oldIdx = _sessionData.DashboardModules.FindIndex(m => m.Id == sourceId);
+        var newIdx = _sessionData.DashboardModules.FindIndex(m => m.Id == targetId);
+        if (oldIdx < 0 || newIdx < 0 || oldIdx == newIdx) return;
+
+        var item = _sessionData.DashboardModules[oldIdx];
+        _sessionData.DashboardModules.RemoveAt(oldIdx);
+        _sessionData.DashboardModules.Insert(newIdx, item);
+        ReflowDashboardModules();
+        SaveCurrentSessionState();
+    }
+
+    private void BtnToggleModuleWidth_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string id)
+        {
+            ToggleModuleWidthById(id);
+        }
+    }
+
+    private void ToggleModuleWidthById(string id)
+    {
+        var mod = GetModuleConfig(id);
+        if (mod is null) return;
+        mod.IsFullWidth = !mod.IsFullWidth;
+        if (_sessionData.DashboardColumns < 2 && !mod.IsFullWidth)
+        {
+            _sessionData.DashboardColumns = 2;
+        }
+        ReflowDashboardModules();
+        SaveCurrentSessionState();
+    }
+
+    private void HomePageOverlay_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        var modBorder = FindDashboardModuleBorder(e.OriginalSource as DependencyObject);
+        _ctxTargetModuleId = modBorder?.Tag as string ?? string.Empty;
+    }
+
+    private void HomePageContextMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        if (CtxCol1 is not null) CtxCol1.IsChecked = _sessionData.DashboardColumns == 1;
+        if (CtxCol2 is not null) CtxCol2.IsChecked = _sessionData.DashboardColumns == 2;
+        if (CtxCol3 is not null) CtxCol3.IsChecked = _sessionData.DashboardColumns == 3;
+
+        if (CtxShowHero is not null) CtxShowHero.IsChecked = GetModuleConfig("hero")?.IsVisible ?? true;
+        if (CtxShowFinance is not null) CtxShowFinance.IsChecked = GetModuleConfig("finance")?.IsVisible ?? true;
+        if (CtxShowBookmarks is not null) CtxShowBookmarks.IsChecked = GetModuleConfig("bookmarks")?.IsVisible ?? true;
+        if (CtxShowReminders is not null) CtxShowReminders.IsChecked = GetModuleConfig("reminders")?.IsVisible ?? true;
+        if (CtxShowNotes is not null) CtxShowNotes.IsChecked = GetModuleConfig("notes")?.IsVisible ?? true;
+        if (CtxShowRss is not null) CtxShowRss.IsChecked = GetModuleConfig("rss")?.IsVisible ?? true;
+
+        if (CtxToggleModuleWidthItem is not null)
+        {
+            var targetMod = GetModuleConfig(_ctxTargetModuleId);
+            if (targetMod is not null)
+            {
+                var label = GetDashboardModuleTitle(targetMod.Id);
+                CtxToggleModuleWidthItem.Header = targetMod.IsFullWidth
+                    ? $"↔ '{label}': Sütun Genişliği Yap"
+                    : $"↔ '{label}': Tam Genişlik Yap";
+                CtxToggleModuleWidthItem.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                CtxToggleModuleWidthItem.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+
+    private void BtnCtxToggleModuleWidth_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(_ctxTargetModuleId))
+        {
+            ToggleModuleWidthById(_ctxTargetModuleId);
+        }
+    }
+
+    private void BtnCtxToggleModuleVisibility_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem mi || mi.Tag is not string id) return;
+        var mod = GetModuleConfig(id);
+        if (mod is null) return;
+        mod.IsVisible = !mod.IsVisible;
+
+        _isInitializingSession = true;
+        try
+        {
+            if (id == "finance" && ChkShowFinanceTicker is not null)
+            {
+                ChkShowFinanceTicker.IsChecked = mod.IsVisible;
+                _sessionData.ShowFinanceTicker = mod.IsVisible;
+            }
+            else if (id == "rss" && ChkShowRssFeed is not null)
+            {
+                ChkShowRssFeed.IsChecked = mod.IsVisible;
+                _sessionData.ShowRssFeed = mod.IsVisible;
+            }
+        }
+        finally
+        {
+            _isInitializingSession = false;
+        }
+
+        ReflowDashboardModules();
+        SaveCurrentSessionState();
+    }
+
+    private void BtnDashboardSetColumns_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem mi && mi.Tag is string s && int.TryParse(s, out var cols))
+        {
+            _sessionData.DashboardColumns = Math.Clamp(cols, 1, 3);
+            if (cols == 3)
+            {
+                foreach (var m in _sessionData.DashboardModules)
+                {
+                    if (m.Id is "bookmarks" or "reminders" or "finance") m.IsFullWidth = false;
+                }
+            }
+            ReflowDashboardModules();
+            SaveCurrentSessionState();
+        }
+    }
+
+    private void BtnDashboardAutoArrange_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sessionData.DashboardColumns < 2) _sessionData.DashboardColumns = 2;
+        int cols = _sessionData.DashboardColumns;
+
+        var byId = _sessionData.DashboardModules.ToDictionary(m => m.Id, StringComparer.OrdinalIgnoreCase);
+        if (cols == 3)
+        {
+            if (byId.TryGetValue("hero", out var hero)) hero.IsFullWidth = true;
+            if (byId.TryGetValue("finance", out var fin)) fin.IsFullWidth = false;
+            if (byId.TryGetValue("bookmarks", out var bm)) bm.IsFullWidth = false;
+            if (byId.TryGetValue("reminders", out var rem)) rem.IsFullWidth = false;
+            if (byId.TryGetValue("notes", out var notes)) notes.IsFullWidth = true;
+            if (byId.TryGetValue("rss", out var rss)) rss.IsFullWidth = true;
+        }
+        else
+        {
+            // Dengeli 2 sütun yerleşimi: tek kalan yarım satır bırakmaz
+            if (byId.TryGetValue("hero", out var hero)) hero.IsFullWidth = true;
+            if (byId.TryGetValue("finance", out var fin)) fin.IsFullWidth = true;
+            if (byId.TryGetValue("bookmarks", out var bm)) bm.IsFullWidth = false;
+            if (byId.TryGetValue("reminders", out var rem)) rem.IsFullWidth = false;
+            if (byId.TryGetValue("notes", out var notes)) notes.IsFullWidth = true;
+            if (byId.TryGetValue("rss", out var rss)) rss.IsFullWidth = true;
+
+            var halfVisible = _sessionData.DashboardModules.Where(m => m.IsVisible && !m.IsFullWidth).ToList();
+            if (halfVisible.Count % 2 == 1)
+            {
+                halfVisible[^1].IsFullWidth = true;
+            }
+        }
+
+        // Yarım genişlikli modülleri yan yana gelecek şekilde grupla
+        var ordered = new List<DashboardModuleConfig>();
+        var fulls = _sessionData.DashboardModules.Where(m => m.IsFullWidth).ToList();
+        var halves = _sessionData.DashboardModules.Where(m => !m.IsFullWidth).ToList();
+
+        if (fulls.FirstOrDefault(m => m.Id == "hero") is { } hMod)
+        {
+            ordered.Add(hMod);
+            fulls.Remove(hMod);
+        }
+        if (fulls.FirstOrDefault(m => m.Id == "finance") is { } fMod)
+        {
+            ordered.Add(fMod);
+            fulls.Remove(fMod);
+        }
+        ordered.AddRange(halves);
+        ordered.AddRange(fulls);
+        _sessionData.DashboardModules = ordered;
+
+        ReflowDashboardModules();
+        SaveCurrentSessionState();
+    }
+
+    private void BtnDashboardSort_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem mi || mi.Tag is not string preset) return;
+
+        string[] order = preset switch
+        {
+            "productivity" => ["notes", "reminders", "bookmarks", "hero", "finance", "rss"],
+            "news" => ["finance", "rss", "hero", "notes", "bookmarks", "reminders"],
+            "alpha" => _sessionData.DashboardModules
+                .Select(m => m.Id)
+                .OrderBy(GetDashboardModuleTitle, StringComparer.Create(new CultureInfo("tr-TR"), false))
+                .ToArray(),
+            _ => ["hero", "finance", "bookmarks", "reminders", "notes", "rss"]
+        };
+
+        var rank = order.Select((id, idx) => (id, idx)).ToDictionary(x => x.id, x => x.idx, StringComparer.OrdinalIgnoreCase);
+        _sessionData.DashboardModules = _sessionData.DashboardModules
+            .OrderBy(m => rank.TryGetValue(m.Id, out var r) ? r : 99)
+            .ToList();
+
+        ReflowDashboardModules();
+        SaveCurrentSessionState();
+    }
+
+    private void BtnResetDashboardLayout_Click(object sender, RoutedEventArgs e)
+    {
+        _sessionData.DashboardColumns = 2;
+        _sessionData.DashboardModules = AppSessionData.CreateDefaultDashboardModules();
+        _isInitializingSession = true;
+        try
+        {
+            _sessionData.ShowFinanceTicker = true;
+            _sessionData.ShowRssFeed = true;
+            if (ChkShowFinanceTicker is not null) ChkShowFinanceTicker.IsChecked = true;
+            if (ChkShowRssFeed is not null) ChkShowRssFeed.IsChecked = true;
+        }
+        finally
+        {
+            _isInitializingSession = false;
+        }
+        ReflowDashboardModules();
+        SaveCurrentSessionState();
+    }
+
+    private void UpdateHomeFooterVersions()
+    {
+        try
+        {
+            if (HomeFooterAppVersionText is not null)
+            {
+                HomeFooterAppVersionText.Text = $"Sürüm: {ErrorLogService.GetAppVersionString()}";
+            }
+            if (HomeFooterWebViewText is not null)
+            {
+                string wvVer;
+                try { wvVer = CoreWebView2Environment.GetAvailableBrowserVersionString(); }
+                catch { wvVer = "Bilinmiyor"; }
+                HomeFooterWebViewText.Text = $"WebView2: {wvVer}";
+            }
+            if (HomeFooterDotNetText is not null)
+            {
+                HomeFooterDotNetText.Text = $".NET {Environment.Version.Major}.{Environment.Version.Minor}";
+            }
+        }
+        catch { }
+    }
+
+    private async void FooterDeveloperLink_Click(object sender, MouseButtonEventArgs e)
+    {
+        await CreateTabAsync("https://github.com/bytuna/Ozel_Tarayici_Win", _activeTab?.GroupId ?? "general", _activeTab?.IsIncognito ?? false, switchTo: true);
     }
 
     private async Task SyncWithGoogleAsync(bool autoOnStartup = false, bool forceUpload = false, string? initialAccessToken = null, bool forceDownload = false)
@@ -6642,4 +9468,525 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (BtnGoogleSyncNow is not null) BtnGoogleSyncNow.IsEnabled = true;
         }
     }
+
+    #region Entegre Terminal (PowerShell, CMD, Bash, WSL)
+
+    private void InitializeTerminalFeature()
+    {
+        _terminalShellProfiles = IntegratedTerminalService.DiscoverAvailableShells();
+        _suppressShellComboAutoOpen = true;
+        TerminalShellComboBox.ItemsSource = _terminalShellProfiles;
+        if (_terminalShellProfiles.Count > 0)
+            TerminalShellComboBox.SelectedIndex = 0;
+        _suppressShellComboAutoOpen = false;
+        TerminalShellComboBox.SelectionChanged += TerminalShellComboBox_SelectionChanged;
+    }
+
+    private void BtnTerminalToggle_Click(object sender, RoutedEventArgs e) => ToggleTerminalDrawer();
+
+    private void ToggleTerminalDrawer()
+    {
+        if (TerminalDrawer.Visibility == Visibility.Visible)
+        {
+            if (!_isTerminalMaximized && TerminalPanelRow.ActualHeight > 90)
+                _lastTerminalHeight = TerminalPanelRow.ActualHeight;
+
+            BrowserContentRow.Height = new GridLength(1, GridUnitType.Star);
+            TerminalPanelRow.Height = new GridLength(0);
+            TerminalPanelRow.MinHeight = 0;
+            TerminalGridSplitter.Visibility = Visibility.Collapsed;
+            TerminalDrawer.Visibility = Visibility.Collapsed;
+            _isTerminalMaximized = false;
+            BtnTerminalMaximize.Content = "⤢";
+            return;
+        }
+
+        TerminalDrawer.Visibility = Visibility.Visible;
+        TerminalGridSplitter.Visibility = Visibility.Visible;
+        _isTerminalMaximized = false;
+        BtnTerminalMaximize.Content = "⤢";
+        BrowserContentRow.Height = new GridLength(1, GridUnitType.Star);
+        TerminalPanelRow.MinHeight = 140;
+        TerminalPanelRow.Height = new GridLength(Math.Clamp(_lastTerminalHeight, 180, 520));
+
+        if (_terminalSessions.Count == 0)
+        {
+            var profile = TerminalShellComboBox.SelectedItem as TerminalShellProfile
+                          ?? _terminalShellProfiles.FirstOrDefault();
+            if (profile is not null)
+                CreateAndActivateTerminalSession(profile);
+        }
+        else if (_activeTerminalSession is not null)
+        {
+            ActivateTerminalSession(_activeTerminalSession);
+        }
+
+        Dispatcher.BeginInvoke(() => TerminalInputBox.Focus());
+    }
+
+    private void BtnNewTerminalTab_Click(object sender, RoutedEventArgs e)
+    {
+        var profile = TerminalShellComboBox.SelectedItem as TerminalShellProfile
+                      ?? _terminalShellProfiles.FirstOrDefault();
+        if (profile is null) return;
+
+        var startDir = _activeTerminalSession?.WorkingDirectory;
+        CreateAndActivateTerminalSession(profile, startDir);
+        TerminalInputBox.Focus();
+    }
+
+    private void TerminalShellComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressShellComboAutoOpen) return;
+        if (TerminalDrawer.Visibility != Visibility.Visible) return;
+        if (TerminalShellComboBox.SelectedItem is not TerminalShellProfile selected) return;
+
+        if (_activeTerminalSession?.Profile.Id == selected.Id) return;
+
+        var startDir = _activeTerminalSession?.WorkingDirectory;
+        CreateAndActivateTerminalSession(selected, startDir);
+        TerminalInputBox.Focus();
+    }
+
+    private void CreateAndActivateTerminalSession(TerminalShellProfile profile, string? workingDir = null)
+    {
+        var dir = !string.IsNullOrEmpty(workingDir) && Directory.Exists(workingDir)
+            ? workingDir
+            : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+        var sameShellCount = _terminalSessions.Count(s => s.Profile.Kind == profile.Kind) + 1;
+        var session = new TerminalTabSession(profile, dir)
+        {
+            TabTitle = sameShellCount > 1 ? $"{profile.DisplayName} ({sameShellCount})" : profile.DisplayName
+        };
+
+        _terminalSessions.Add(session);
+        StartTerminalProcessForSession(session);
+        ActivateTerminalSession(session);
+    }
+
+    private void StartTerminalProcessForSession(TerminalTabSession session)
+    {
+        IntegratedTerminalService.StartSession(
+            session,
+            onWorkingDirChanged: updated =>
+            {
+                if (_activeTerminalSession == updated)
+                {
+                    TerminalCwdText.Text = updated.WorkingDirectory;
+                }
+            },
+            onOutputAppended: updated =>
+            {
+                if (_activeTerminalSession == updated && TerminalDrawer.Visibility == Visibility.Visible)
+                {
+                    TerminalOutputBox.ScrollToEnd();
+                }
+            },
+            onProcessExited: (updated, _) =>
+            {
+                if (_activeTerminalSession == updated)
+                {
+                    RefreshTerminalTabsUi();
+                }
+            });
+    }
+
+    private void ActivateTerminalSession(TerminalTabSession session)
+    {
+        _activeTerminalSession = session;
+        TerminalOutputBox.Document = session.Document;
+        TerminalPromptBadge.Text = session.Profile.ShortTag;
+        TerminalCwdText.Text = session.WorkingDirectory;
+
+        _suppressShellComboAutoOpen = true;
+        TerminalShellComboBox.SelectedItem = session.Profile;
+        _suppressShellComboAutoOpen = false;
+
+        RefreshTerminalTabsUi();
+        TerminalOutputBox.ScrollToEnd();
+    }
+
+    private void RefreshTerminalTabsUi()
+    {
+        TerminalTabsBarPanel.Children.Clear();
+        foreach (var session in _terminalSessions)
+        {
+            var isActive = session == _activeTerminalSession;
+            var border = new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(8, 3, 5, 3),
+                Margin = new Thickness(0, 0, 5, 0),
+                Background = isActive
+                    ? new SolidColorBrush(Color.FromRgb(30, 41, 59))
+                    : new SolidColorBrush(Color.FromRgb(22, 27, 34)),
+                BorderBrush = isActive
+                    ? (Brush)Resources["AccentBrush"]
+                    : new SolidColorBrush(Color.FromRgb(48, 54, 61)),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand
+            };
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+
+            var tagText = new TextBlock
+            {
+                Text = session.Profile.ShortTag,
+                FontSize = 10,
+                FontWeight = FontWeights.Bold,
+                FontFamily = new FontFamily("Consolas"),
+                Foreground = session.IsRunning
+                    ? new SolidColorBrush(Color.FromRgb(56, 189, 248))
+                    : new SolidColorBrush(Color.FromRgb(248, 113, 113)),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 5, 0)
+            };
+
+            var titleText = new TextBlock
+            {
+                Text = session.TabTitle,
+                FontSize = 11.5,
+                FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = isActive ? Brushes.White : new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 4, 0)
+            };
+
+            var closeBtn = new Button
+            {
+                Content = "✕",
+                FontSize = 10,
+                Padding = new Thickness(4, 0, 4, 0),
+                Background = Brushes.Transparent,
+                Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "Bu terminal sekmesini kapat"
+            };
+            closeBtn.Click += (_, e) =>
+            {
+                e.Handled = true;
+                CloseTerminalSession(session);
+            };
+
+            row.Children.Add(tagText);
+            row.Children.Add(titleText);
+            row.Children.Add(closeBtn);
+            border.Child = row;
+            border.MouseLeftButtonUp += (_, _) =>
+            {
+                ActivateTerminalSession(session);
+                TerminalInputBox.Focus();
+            };
+
+            TerminalTabsBarPanel.Children.Add(border);
+        }
+    }
+
+    private void CloseTerminalSession(TerminalTabSession session)
+    {
+        var idx = _terminalSessions.IndexOf(session);
+        if (idx < 0) return;
+
+        _terminalSessions.RemoveAt(idx);
+        session.Dispose();
+
+        if (_terminalSessions.Count == 0)
+        {
+            _activeTerminalSession = null;
+            TerminalOutputBox.Document = new FlowDocument();
+            RefreshTerminalTabsUi();
+            ToggleTerminalDrawer();
+            return;
+        }
+
+        if (_activeTerminalSession == session)
+        {
+            var nextIdx = Math.Clamp(idx, 0, _terminalSessions.Count - 1);
+            ActivateTerminalSession(_terminalSessions[nextIdx]);
+        }
+        else
+        {
+            RefreshTerminalTabsUi();
+        }
+    }
+
+    private void BtnTerminalRunCommand_Click(object sender, RoutedEventArgs e)
+    {
+        ExecuteTerminalInput();
+        TerminalInputBox.Focus();
+    }
+
+    private void ExecuteTerminalInput()
+    {
+        if (_activeTerminalSession is null) return;
+
+        var command = TerminalInputBox.Text;
+        TerminalInputBox.Clear();
+        ResetTerminalTabCompletion();
+
+        IntegratedTerminalService.SendCommand(
+            _activeTerminalSession,
+            command,
+            _ => TerminalOutputBox.ScrollToEnd());
+    }
+
+    private void TerminalInputBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_activeTerminalSession is null) return;
+
+        var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
+        var shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+
+        if (e.Key == Key.Enter && !shift)
+        {
+            e.Handled = true;
+            ExecuteTerminalInput();
+            return;
+        }
+
+        if (ctrl && e.Key == Key.L)
+        {
+            e.Handled = true;
+            IntegratedTerminalService.ClearDocument(_activeTerminalSession);
+            return;
+        }
+
+        if (ctrl && e.Key == Key.C && TerminalInputBox.SelectionLength == 0)
+        {
+            e.Handled = true;
+            IntegratedTerminalService.StopRunningChildProcesses(
+                _activeTerminalSession,
+                _ => TerminalOutputBox.ScrollToEnd());
+            return;
+        }
+
+        if (e.Key == Key.Up)
+        {
+            var hist = _activeTerminalSession.CommandHistory;
+            if (hist.Count > 0)
+            {
+                if (_activeTerminalSession.HistoryCursor > 0)
+                    _activeTerminalSession.HistoryCursor--;
+                else if (_activeTerminalSession.HistoryCursor < 0)
+                    _activeTerminalSession.HistoryCursor = hist.Count - 1;
+
+                if (_activeTerminalSession.HistoryCursor >= 0 && _activeTerminalSession.HistoryCursor < hist.Count)
+                {
+                    TerminalInputBox.Text = hist[_activeTerminalSession.HistoryCursor];
+                    TerminalInputBox.CaretIndex = TerminalInputBox.Text.Length;
+                }
+            }
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Down)
+        {
+            var hist = _activeTerminalSession.CommandHistory;
+            if (hist.Count > 0)
+            {
+                if (_activeTerminalSession.HistoryCursor < hist.Count - 1)
+                {
+                    _activeTerminalSession.HistoryCursor++;
+                    TerminalInputBox.Text = hist[_activeTerminalSession.HistoryCursor];
+                    TerminalInputBox.CaretIndex = TerminalInputBox.Text.Length;
+                }
+                else
+                {
+                    _activeTerminalSession.HistoryCursor = hist.Count;
+                    TerminalInputBox.Clear();
+                }
+            }
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Tab)
+        {
+            e.Handled = true;
+            ApplyTerminalTabCompletion();
+            return;
+        }
+
+        if (e.Key != Key.LeftShift && e.Key != Key.RightShift && e.Key != Key.LeftCtrl && e.Key != Key.RightCtrl)
+        {
+            ResetTerminalTabCompletion();
+        }
+    }
+
+    private void ResetTerminalTabCompletion()
+    {
+        _terminalTabPrefix = string.Empty;
+        _terminalTabMatches.Clear();
+        _terminalTabIndex = -1;
+    }
+
+    private void ApplyTerminalTabCompletion()
+    {
+        if (_activeTerminalSession is null) return;
+        var text = TerminalInputBox.Text;
+
+        if (_terminalTabMatches.Count > 0 && _terminalTabIndex >= 0)
+        {
+            _terminalTabIndex = (_terminalTabIndex + 1) % _terminalTabMatches.Count;
+            TerminalInputBox.Text = _terminalTabPrefix + _terminalTabMatches[_terminalTabIndex];
+            TerminalInputBox.CaretIndex = TerminalInputBox.Text.Length;
+            return;
+        }
+
+        var lastSpace = text.LastIndexOf(' ');
+        var prefix = lastSpace >= 0 ? text[..(lastSpace + 1)] : string.Empty;
+        var token = (lastSpace >= 0 ? text[(lastSpace + 1)..] : text).Trim('"', '\'');
+
+        try
+        {
+            var baseDir = _activeTerminalSession.WorkingDirectory;
+            var searchDir = baseDir;
+            var namePrefix = token;
+            var typedParent = string.Empty;
+
+            var lastSep = Math.Max(token.LastIndexOf('\\'), token.LastIndexOf('/'));
+            if (lastSep >= 0)
+            {
+                typedParent = token[..(lastSep + 1)];
+                namePrefix = token[(lastSep + 1)..];
+                var candidateDir = Path.IsPathRooted(typedParent)
+                    ? typedParent
+                    : Path.GetFullPath(Path.Combine(baseDir, typedParent));
+                if (Directory.Exists(candidateDir))
+                    searchDir = candidateDir;
+            }
+
+            if (!Directory.Exists(searchDir)) return;
+
+            var entries = Directory.EnumerateFileSystemEntries(searchDir)
+                .Select(Path.GetFileName)
+                .Where(n => !string.IsNullOrEmpty(n) && n.StartsWith(namePrefix, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .Take(30)
+                .Select(n =>
+                {
+                    var full = Path.Combine(searchDir, n!);
+                    var combined = typedParent + n + (Directory.Exists(full) ? "\\" : string.Empty);
+                    return combined.Contains(' ') ? $"\"{combined}\"" : combined;
+                })
+                .ToList();
+
+            if (entries.Count == 0) return;
+
+            _terminalTabPrefix = prefix;
+            _terminalTabMatches = entries;
+            _terminalTabIndex = 0;
+            TerminalInputBox.Text = prefix + entries[0];
+            TerminalInputBox.CaretIndex = TerminalInputBox.Text.Length;
+        }
+        catch { }
+    }
+
+    private void BtnTerminalPickDir_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeTerminalSession is null) return;
+        using var dialog = new WinForms.FolderBrowserDialog
+        {
+            Description = "Terminal çalışma dizinini seçin",
+            InitialDirectory = Directory.Exists(_activeTerminalSession.WorkingDirectory)
+                ? _activeTerminalSession.WorkingDirectory
+                : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            UseDescriptionForTitle = true
+        };
+
+        if (dialog.ShowDialog() == WinForms.DialogResult.OK && Directory.Exists(dialog.SelectedPath))
+        {
+            IntegratedTerminalService.ChangeWorkingDirectory(
+                _activeTerminalSession,
+                dialog.SelectedPath,
+                _ => TerminalOutputBox.ScrollToEnd());
+            TerminalCwdText.Text = _activeTerminalSession.WorkingDirectory;
+            TerminalInputBox.Focus();
+        }
+    }
+
+    private void BtnTerminalStop_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeTerminalSession is null) return;
+        IntegratedTerminalService.StopRunningChildProcesses(
+            _activeTerminalSession,
+            _ => TerminalOutputBox.ScrollToEnd());
+        TerminalInputBox.Focus();
+    }
+
+    private void BtnTerminalClear_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeTerminalSession is null) return;
+        IntegratedTerminalService.ClearDocument(_activeTerminalSession);
+        TerminalInputBox.Focus();
+    }
+
+    private void BtnTerminalRestart_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeTerminalSession is null) return;
+        IntegratedTerminalService.ClearDocument(_activeTerminalSession);
+        StartTerminalProcessForSession(_activeTerminalSession);
+        RefreshTerminalTabsUi();
+        TerminalInputBox.Focus();
+    }
+
+    private void BtnTerminalOpenExternal_Click(object sender, RoutedEventArgs e)
+    {
+        var profile = _activeTerminalSession?.Profile
+                      ?? TerminalShellComboBox.SelectedItem as TerminalShellProfile
+                      ?? _terminalShellProfiles.FirstOrDefault();
+        if (profile is null) return;
+
+        var dir = _activeTerminalSession?.WorkingDirectory
+                  ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        IntegratedTerminalService.OpenExternalTerminal(profile, dir);
+    }
+
+    private void BtnTerminalMaximize_Click(object sender, RoutedEventArgs e)
+    {
+        if (TerminalDrawer.Visibility != Visibility.Visible) return;
+
+        if (!_isTerminalMaximized)
+        {
+            if (TerminalPanelRow.ActualHeight > 90)
+                _lastTerminalHeight = TerminalPanelRow.ActualHeight;
+            BrowserContentRow.Height = new GridLength(0);
+            TerminalPanelRow.Height = new GridLength(1, GridUnitType.Star);
+            TerminalGridSplitter.Visibility = Visibility.Collapsed;
+            _isTerminalMaximized = true;
+            BtnTerminalMaximize.Content = "🗗";
+        }
+        else
+        {
+            BrowserContentRow.Height = new GridLength(1, GridUnitType.Star);
+            TerminalPanelRow.Height = new GridLength(Math.Clamp(_lastTerminalHeight, 180, 520));
+            TerminalGridSplitter.Visibility = Visibility.Visible;
+            _isTerminalMaximized = false;
+            BtnTerminalMaximize.Content = "⤢";
+        }
+
+        TerminalInputBox.Focus();
+    }
+
+    private void BtnTerminalCopyCwd_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeTerminalSession is null) return;
+        try { Clipboard.SetText(_activeTerminalSession.WorkingDirectory); } catch { }
+    }
+
+    private void DisposeAllTerminalSessions()
+    {
+        foreach (var s in _terminalSessions.ToList())
+        {
+            s.Dispose();
+        }
+        _terminalSessions.Clear();
+        _activeTerminalSession = null;
+    }
+
+    #endregion
 }

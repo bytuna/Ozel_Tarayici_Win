@@ -31,8 +31,20 @@ public sealed class GoogleSyncPayload
     public LocationConfig Location { get; set; } = new();
     public bool IsDarkTheme { get; set; } = true;
     public bool IsAdBlockEnabled { get; set; } = true;
+    public bool IsCookieBannerBlockerEnabled { get; set; } = true;
     public bool BlockAllCookies { get; set; }
     public bool IsAntiFingerprintEnabled { get; set; } = true;
+    public string DashboardBgMode { get; set; } = "default";
+    public string DashboardBgColor { get; set; } = "#0F766E";
+    public string AccentColorHex { get; set; } = string.Empty;
+    public Dictionary<string, double> SiteZoomLevels { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> SiteNotes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public bool ShowFinanceTicker { get; set; } = true;
+    public List<string> FinanceSymbols { get; set; } = new();
+    public bool ShowRssFeed { get; set; } = true;
+    public List<RssFeedSource> RssFeeds { get; set; } = new();
+    public int DashboardColumns { get; set; } = 2;
+    public List<DashboardModuleConfig> DashboardModules { get; set; } = new();
     public bool RememberTabs { get; set; } = true;
     public bool MinimizeToTrayOnClose { get; set; }
     public bool AutoSleepInactiveTabs { get; set; } = false;

@@ -93,6 +93,7 @@ public sealed class BrowserTabItem : INotifyPropertyChanged
     private bool _canGoBack;
     private bool _canGoForward;
     private ImageSource? _faviconSource;
+    private int _blockedCount;
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];
     public bool IsIncognito { get; set; }
@@ -124,18 +125,41 @@ public sealed class BrowserTabItem : INotifyPropertyChanged
     public bool IsMuted
     {
         get => _isMuted;
-        set { _isMuted = value; OnPropertyChanged(); OnPropertyChanged(nameof(ShowAudioEqualizer)); }
+        set
+        {
+            _isMuted = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ShowAudioEqualizer));
+            OnPropertyChanged(nameof(ShowMuteToggle));
+            OnPropertyChanged(nameof(MuteButtonIcon));
+            OnPropertyChanged(nameof(MuteButtonTooltip));
+        }
     }
 
     [JsonIgnore]
     public bool IsPlayingAudio
     {
         get => _isPlayingAudio;
-        set { _isPlayingAudio = value; OnPropertyChanged(); OnPropertyChanged(nameof(ShowAudioEqualizer)); }
+        set
+        {
+            _isPlayingAudio = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ShowAudioEqualizer));
+            OnPropertyChanged(nameof(ShowMuteToggle));
+        }
     }
 
     [JsonIgnore]
     public bool ShowAudioEqualizer => _isPlayingAudio && !_isMuted;
+
+    [JsonIgnore]
+    public bool ShowMuteToggle => _isPlayingAudio || _isMuted;
+
+    [JsonIgnore]
+    public string MuteButtonIcon => _isMuted ? "🔇" : "🔊";
+
+    [JsonIgnore]
+    public string MuteButtonTooltip => _isMuted ? "Sekmenin Sesini Aç" : "Sekmeyi Sustur";
 
     [JsonIgnore]
     public ImageSource? FaviconSource
@@ -233,6 +257,42 @@ public sealed class BrowserTabItem : INotifyPropertyChanged
     public Services.WebViewPrivacyController? PrivacyController { get; set; }
 
     [JsonIgnore]
+    public int BlockedCount
+    {
+        get => _blockedCount;
+        set { _blockedCount = value; OnPropertyChanged(); }
+    }
+
+    [JsonIgnore]
+    public Dictionary<string, int> BlockedHostCounts { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public void ResetBlockedStats()
+    {
+        BlockedHostCounts.Clear();
+        BlockedCount = 0;
+    }
+
+    public void RecordBlockedHost(string url)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && !string.IsNullOrWhiteSpace(uri.Host))
+        {
+            var host = uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.Host[4..] : uri.Host;
+            BlockedHostCounts[host] = BlockedHostCounts.TryGetValue(host, out var c) ? c + 1 : 1;
+        }
+        BlockedCount++;
+    }
+
+    public string GetBlockedSummaryText()
+    {
+        if (BlockedHostCounts.Count == 0) return string.Empty;
+        var top = BlockedHostCounts
+            .OrderByDescending(kv => kv.Value)
+            .Take(5)
+            .Select(kv => $"{kv.Key} ({kv.Value})");
+        return string.Join(", ", top);
+    }
+
+    [JsonIgnore]
     public bool IsPdfDocument { get; set; }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -312,10 +372,37 @@ public sealed class ReminderItem : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
+public sealed class StickyNoteRun
+{
+    public string Text { get; set; } = string.Empty;
+    public bool IsBold { get; set; }
+    public bool IsItalic { get; set; }
+    public bool IsUnderline { get; set; }
+    public bool IsHighlight { get; set; }
+
+    public bool HasFormatting => IsBold || IsItalic || IsUnderline || IsHighlight;
+    public bool SameStyleAs(StickyNoteRun other) =>
+        IsBold == other.IsBold &&
+        IsItalic == other.IsItalic &&
+        IsUnderline == other.IsUnderline &&
+        IsHighlight == other.IsHighlight;
+
+    public StickyNoteRun CloneWithText(string text) => new()
+    {
+        Text = text,
+        IsBold = IsBold,
+        IsItalic = IsItalic,
+        IsUnderline = IsUnderline,
+        IsHighlight = IsHighlight
+    };
+}
+
 public sealed class StickyNoteItem : INotifyPropertyChanged
 {
     private string _text = string.Empty;
+    private List<StickyNoteRun>? _runs;
     private string _colorHex = "#FEF08A";
+    private bool _isPinned;
     private DateTime? _reminderDueTime;
     private bool _isReminderCompleted;
     private bool _isReminderTriggered;
@@ -332,6 +419,18 @@ public sealed class StickyNoteItem : INotifyPropertyChanged
     {
         get => _text;
         set { _text = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Text))); }
+    }
+
+    public List<StickyNoteRun>? Runs
+    {
+        get => _runs;
+        set { _runs = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Runs))); }
+    }
+
+    public bool IsPinned
+    {
+        get => _isPinned;
+        set { _isPinned = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPinned))); }
     }
 
     public string ColorHex
@@ -458,6 +557,91 @@ public sealed class SidebarAppItem : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
+public sealed class FinanceTickerItem : INotifyPropertyChanged
+{
+    private string _priceText = "--";
+    private string _changeText = "";
+    private string _changeColorHex = "#A1A1AA";
+    private bool _isDragging;
+    private bool _isDragTarget;
+
+    public string Symbol { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public bool IsDragging
+    {
+        get => _isDragging;
+        set { _isDragging = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsDragging))); }
+    }
+
+    [JsonIgnore]
+    public bool IsDragTarget
+    {
+        get => _isDragTarget;
+        set { _isDragTarget = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsDragTarget))); }
+    }
+
+    public string PriceText
+    {
+        get => _priceText;
+        set { _priceText = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PriceText))); }
+    }
+
+    public string ChangeText
+    {
+        get => _changeText;
+        set { _changeText = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChangeText))); }
+    }
+
+    public string ChangeColorHex
+    {
+        get => _changeColorHex;
+        set { _changeColorHex = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChangeColorHex))); }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+public sealed class RssFeedSource
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string Title { get; set; } = string.Empty;
+    public string Url { get; set; } = string.Empty;
+}
+
+public sealed class RssArticleItem
+{
+    public string Title { get; set; } = string.Empty;
+    public string Url { get; set; } = string.Empty;
+    public string SourceId { get; set; } = string.Empty;
+    public string SourceTitle { get; set; } = string.Empty;
+    public string PublishedText { get; set; } = string.Empty;
+    public DateTime PublishedAt { get; set; }
+}
+
+public sealed class ClipboardHistoryEntry
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string Text { get; set; } = string.Empty;
+    public string CopiedAtText { get; set; } = DateTime.Now.ToString("HH:mm:ss");
+    public string PreviewText
+    {
+        get
+        {
+            var single = Text.Replace("\r", " ").Replace("\n", " ").Trim();
+            return single.Length > 140 ? single[..140] + "..." : single;
+        }
+    }
+}
+
+public sealed class DashboardModuleConfig
+{
+    public string Id { get; set; } = string.Empty;
+    public bool IsFullWidth { get; set; } = true;
+    public bool IsVisible { get; set; } = true;
+}
+
 public sealed class AppSessionData
 {
     public List<TabGroup> Groups { get; set; } = new()
@@ -492,9 +676,37 @@ public sealed class AppSessionData
     public int ActiveTabIndex { get; set; }
     public bool IsDarkTheme { get; set; } = true;
     public bool IsAdBlockEnabled { get; set; } = true;
+    public bool IsCookieBannerBlockerEnabled { get; set; } = true;
     public bool BlockAllCookies { get; set; }
     public bool IsAntiFingerprintEnabled { get; set; } = true;
     public List<string> CompatibleDomains { get; set; } = new();
+    public string DashboardBgMode { get; set; } = "default";
+    public string DashboardBgColor { get; set; } = "#0F766E";
+    public string DashboardCustomImagePath { get; set; } = string.Empty;
+    public string AccentColorHex { get; set; } = string.Empty;
+    public Dictionary<string, double> SiteZoomLevels { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> SiteNotes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public bool ShowFinanceTicker { get; set; } = true;
+    public List<string> FinanceSymbols { get; set; } = new() { "USD/TRY", "EUR/TRY", "GAU/TRY", "BTC/USD", "XU100" };
+    public bool ShowRssFeed { get; set; } = true;
+    public List<RssFeedSource> RssFeeds { get; set; } = new()
+    {
+        new RssFeedSource { Title = "TRT Haber", Url = "https://www.trthaber.com/sondakika.rss" },
+        new RssFeedSource { Title = "NTV", Url = "https://www.ntv.com.tr/son-dakika.rss" }
+    };
+    public string ScratchpadText { get; set; } = string.Empty;
+    public int DashboardColumns { get; set; } = 2;
+    public List<DashboardModuleConfig> DashboardModules { get; set; } = CreateDefaultDashboardModules();
+
+    public static List<DashboardModuleConfig> CreateDefaultDashboardModules() =>
+    [
+        new DashboardModuleConfig { Id = "hero", IsFullWidth = true, IsVisible = true },
+        new DashboardModuleConfig { Id = "finance", IsFullWidth = true, IsVisible = true },
+        new DashboardModuleConfig { Id = "bookmarks", IsFullWidth = false, IsVisible = true },
+        new DashboardModuleConfig { Id = "reminders", IsFullWidth = false, IsVisible = true },
+        new DashboardModuleConfig { Id = "notes", IsFullWidth = true, IsVisible = true },
+        new DashboardModuleConfig { Id = "rss", IsFullWidth = true, IsVisible = true }
+    ];
     public bool RememberTabs { get; set; } = true;
     public bool MinimizeToTrayOnClose { get; set; }
     public bool AutoSleepInactiveTabs { get; set; } = false;

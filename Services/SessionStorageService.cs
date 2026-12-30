@@ -36,6 +36,17 @@ public static class SessionStorageService
                         data.Groups.Add(new TabGroup { Id = "general", Name = "Genel", ColorHex = "#00B37E" });
                     }
                     data.CompatibleDomains ??= new List<string>();
+                    data.SiteZoomLevels = data.SiteZoomLevels is not null
+                        ? new Dictionary<string, double>(data.SiteZoomLevels, StringComparer.OrdinalIgnoreCase)
+                        : new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                    data.SiteNotes = data.SiteNotes is not null
+                        ? new Dictionary<string, string>(data.SiteNotes, StringComparer.OrdinalIgnoreCase)
+                        : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    data.FinanceSymbols ??= new List<string> { "USD/TRY", "EUR/TRY", "GAU/TRY", "BTC/USD", "XU100" };
+                    data.RssFeeds ??= new List<RssFeedSource>();
+                    data.ScratchpadText ??= string.Empty;
+                    if (data.DashboardColumns < 1 || data.DashboardColumns > 3) data.DashboardColumns = 2;
+                    data.DashboardModules = EnsureAllDashboardModules(data.DashboardModules, data.ShowFinanceTicker, data.ShowRssFeed);
                     foreach (var pwd in data.SavedPasswords)
                     {
                         if (!string.IsNullOrEmpty(pwd.EncryptedPassword))
@@ -150,5 +161,43 @@ public static class SessionStorageService
         var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var downloads = Path.Combine(userProfile, "Downloads");
         return Directory.Exists(downloads) ? downloads : Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+    }
+
+    public static List<DashboardModuleConfig> EnsureAllDashboardModules(
+        List<DashboardModuleConfig>? existing,
+        bool showFinanceTicker,
+        bool showRssFeed)
+    {
+        var defaults = AppSessionData.CreateDefaultDashboardModules();
+        if (existing is null || existing.Count == 0)
+        {
+            foreach (var d in defaults)
+            {
+                if (d.Id == "finance") d.IsVisible = showFinanceTicker;
+                if (d.Id == "rss") d.IsVisible = showRssFeed;
+            }
+            return defaults;
+        }
+
+        var list = new List<DashboardModuleConfig>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in existing)
+        {
+            if (string.IsNullOrWhiteSpace(item.Id) || !seen.Add(item.Id)) continue;
+            if (defaults.Any(d => string.Equals(d.Id, item.Id, StringComparison.OrdinalIgnoreCase)))
+            {
+                list.Add(item);
+            }
+        }
+        foreach (var def in defaults)
+        {
+            if (seen.Add(def.Id))
+            {
+                if (def.Id == "finance") def.IsVisible = showFinanceTicker;
+                if (def.Id == "rss") def.IsVisible = showRssFeed;
+                list.Add(def);
+            }
+        }
+        return list;
     }
 }

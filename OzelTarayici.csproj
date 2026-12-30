@@ -10,7 +10,9 @@
     <ApplicationIcon>icon.ico</ApplicationIcon>
     <AssemblyName>OzelTarayici</AssemblyName>
     <Product>Özel Tarayıcı</Product>
-    <Version>1.0.17</Version>
+    <Version>1.0.18</Version>
+    <Authors>ByTuna</Authors>
+    <Company>ByTuna</Company>
   </PropertyGroup>
 
   <ItemGroup>

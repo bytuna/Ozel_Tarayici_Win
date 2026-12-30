@@ -157,6 +157,137 @@
             </Setter>
         </Style>
 
+        <!-- Yapışkan Not Biçimlendirme & Zengin Metin Stilleri -->
+        <Style x:Key="NoteFormatToggleButton" TargetType="ToggleButton">
+            <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushSubtle}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBgBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="NoteRichTextBoxStyle" TargetType="RichTextBox">
+            <Style.Resources>
+                <Style TargetType="Paragraph">
+                    <Setter Property="Margin" Value="0"/>
+                </Style>
+            </Style.Resources>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="AcceptsReturn" Value="True"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RichTextBox">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                SnapsToDevicePixels="True">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Focusable="False"
+                                          Margin="{TemplateBinding Padding}"
+                                          VerticalAlignment="Stretch"
+                                          HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                          VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="NoteCardRichTextBoxStyle" TargetType="RichTextBox">
+            <Style.Resources>
+                <Style TargetType="Paragraph">
+                    <Setter Property="Margin" Value="0"/>
+                    <Setter Property="LineHeight" Value="21"/>
+                </Style>
+                <Style TargetType="ScrollBar">
+                    <Setter Property="Width" Value="5"/>
+                    <Setter Property="MinWidth" Value="5"/>
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ScrollBar">
+                                <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                    <Track.Thumb>
+                                        <Thumb Cursor="Hand">
+                                            <Thumb.Template>
+                                                <ControlTemplate TargetType="Thumb">
+                                                    <Border CornerRadius="2.5" Background="#44000000"/>
+                                                </ControlTemplate>
+                                            </Thumb.Template>
+                                        </Thumb>
+                                    </Track.Thumb>
+                                </Track>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </Style.Resources>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="IsReadOnlyCaretVisible" Value="False"/>
+            <Setter Property="IsDocumentEnabled" Value="True"/>
+            <Setter Property="Focusable" Value="True"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0,0,4,0"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Foreground" Value="#1F2937"/>
+            <Setter Property="CaretBrush" Value="Transparent"/>
+            <Setter Property="SelectionBrush" Value="#2563EB"/>
+            <Setter Property="SelectionOpacity" Value="0.32"/>
+            <Setter Property="FontSize" Value="14.5"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="Cursor" Value="IBeam"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RichTextBox">
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      Focusable="False"
+                                      Margin="{TemplateBinding Padding}"
+                                      VerticalAlignment="Stretch"
+                                      HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                      VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Arama Önerileri Seçim Vurgusu Stili -->
         <Style x:Key="SuggestionListBoxItemStyle" TargetType="ListBoxItem">
             <Setter Property="Padding" Value="10,7"/>
@@ -424,9 +555,9 @@
                                                                         Visibility="{Binding ShowAudioEqualizer, Converter={StaticResource BoolToVis}}"
                                                                         Click="BtnToggleTabMediaPlayback_Click" Tag="{Binding}"/>
 
-                                                                <Button Grid.Column="4" Content="🔇" FontSize="11" Padding="3,0" Background="Transparent" BorderThickness="0" Cursor="Hand"
-                                                                        VerticalAlignment="Center" Margin="0,0,2,0" ToolTip="Sesi Aç"
-                                                                        Visibility="{Binding IsMuted, Converter={StaticResource BoolToVis}}"
+                                                                <Button Grid.Column="4" Content="{Binding MuteButtonIcon}" FontSize="11" Padding="3,0" Background="Transparent" BorderThickness="0" Cursor="Hand"
+                                                                        VerticalAlignment="Center" Margin="0,0,2,0" ToolTip="{Binding MuteButtonTooltip}"
+                                                                        Visibility="{Binding ShowMuteToggle, Converter={StaticResource BoolToVis}}"
                                                                         Click="BtnToggleTabMute_Click" Tag="{Binding}"/>
 
                                                                 <Button Grid.Column="5" Content="✕" FontSize="10" Padding="4,1"
@@ -551,9 +682,9 @@
                                             <Button Grid.Column="3" Style="{StaticResource EqualizerButtonStyle}" Margin="0,0,2,0"
                                                     Visibility="{Binding ShowAudioEqualizer, Converter={StaticResource BoolToVis}}"
                                                     Click="BtnToggleTabMediaPlayback_Click" Tag="{Binding}"/>
-                                            <Button Grid.Column="4" Content="🔇" FontSize="11" Padding="3,0" Background="Transparent" BorderThickness="0" Cursor="Hand"
-                                                    VerticalAlignment="Center" Margin="0,0,2,0" ToolTip="Sesi Aç"
-                                                    Visibility="{Binding IsMuted, Converter={StaticResource BoolToVis}}"
+                                            <Button Grid.Column="4" Content="{Binding MuteButtonIcon}" FontSize="11" Padding="3,0" Background="Transparent" BorderThickness="0" Cursor="Hand"
+                                                    VerticalAlignment="Center" Margin="0,0,2,0" ToolTip="{Binding MuteButtonTooltip}"
+                                                    Visibility="{Binding ShowMuteToggle, Converter={StaticResource BoolToVis}}"
                                                     Click="BtnToggleTabMute_Click" Tag="{Binding}"/>
                                             <Button Grid.Column="5" Content="✕" FontSize="10" Padding="4,1" Background="Transparent" Foreground="#C4B5FD" BorderThickness="0" Cursor="Hand" Click="BtnCloseSpecificTab_Click" Tag="{Binding}"/>
                                         </Grid>
@@ -675,6 +806,21 @@
                                 </Button.Template>
                                 <TextBlock x:Name="SiteShieldText" Text="🛡️" FontSize="11.5" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
                             </Button>
+                            <Button DockPanel.Dock="Left" x:Name="BtnSiteNote" Cursor="Hand" BorderThickness="0" Padding="0" Margin="4,3,0,3" Click="BtnSiteNote_Click" Visibility="Collapsed" ToolTip="Bu site için kalıcı not ekle">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="SiteNoteBorder" Background="{TemplateBinding Background}" CornerRadius="6" Padding="7,3">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="SiteNoteBorder" Property="Opacity" Value="0.85"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                                <TextBlock x:Name="SiteNoteBadgeText" Text="📝" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                            </Button>
                             <TextBlock DockPanel.Dock="Right" x:Name="LoadingBadge" Text="⏳" VerticalAlignment="Center" Margin="4,0" Visibility="Collapsed"/>
                             <TextBox x:Name="UrlTextBox"
                                      Tag="Adres yazın veya Google'da arayın..."
@@ -729,6 +875,9 @@
                     </Border>
 
                     <!-- Görünüm & Medya Grubu (Gradyan) -->
+                    <Button x:Name="BtnGlobalMute" Style="{StaticResource PillActionButton}" Padding="9,6" Margin="0,0,4,0" ToolTip="Tüm Sekmelerin Sesini Sustur / Aç" Click="BtnGlobalMute_Click">
+                        <TextBlock x:Name="GlobalMuteIconText" Text="🔊" FontSize="12.5"/>
+                    </Button>
                     <Button x:Name="BtnSplitScreen" Style="{StaticResource GradientIconButton}" Padding="10,6" ToolTip="Bölünmüş Ekran (Yan Yana 2 Sekme)" Click="BtnSplitScreen_Click">
                         <Button.Background>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -784,6 +933,16 @@
                             </LinearGradientBrush>
                         </Button.Background>
                         <TextBlock Text="✨ Gemini" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
+                    </Button>
+
+                    <Button x:Name="BtnTerminalToggle" Style="{StaticResource GradientIconButton}" Padding="10,6" ToolTip="Entegre Terminal — PowerShell / CMD (Ctrl+`)" Click="BtnTerminalToggle_Click">
+                        <Button.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#1E293B" Offset="0"/>
+                                <GradientStop Color="#0F766E" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Button.Background>
+                        <TextBlock Text="&gt;_ Terminal" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
                     </Button>
 
                     <Border Width="1" Height="18" Background="{DynamicResource BorderBrushSubtle}" Margin="4,0"/>
@@ -892,6 +1051,8 @@
                     <DockPanel>
                         <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                             <Button x:Name="BtnPinSidebar" Style="{StaticResource IconToolButton}" Content="📌" ToolTip="Yan Barı Sabitle / Gizle (Kenara gelince açılır)" Click="BtnPinSidebar_Click"/>
+                            <Button x:Name="BtnClipboardDrawer" Style="{StaticResource IconToolButton}" Content="📋" Margin="0,4,0,0" ToolTip="Pano Geçmişi &amp; Karalama Defteri" Click="BtnToggleClipboardDrawer_Click"/>
+                            <Button x:Name="BtnSidebarTerminal" Style="{StaticResource IconToolButton}" Content="&gt;_" FontWeight="Bold" Margin="0,4,0,0" ToolTip="Entegre Terminal — PowerShell / CMD (Ctrl+`)" Click="BtnTerminalToggle_Click"/>
                             <Separator Background="{DynamicResource BorderBrushSubtle}" Margin="4,6"/>
                         </StackPanel>
 
@@ -933,6 +1094,53 @@
                 </Border>
             </Grid>
 
+            <!-- SOL PANO GEÇMİŞİ & KARALAMA DEFTERİ ÇEKMECESİ -->
+            <Border x:Name="ClipboardDrawer" Grid.Column="1" Width="350" Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,0,1,0" Visibility="Collapsed">
+                <DockPanel Margin="12">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconToolButton}" Content="✕" Click="BtnCloseClipboardDrawer_Click"/>
+                        <TextBlock Text="📋 Pano &amp; Karalama Defteri" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
+                    </DockPanel>
+
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,0,12">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,6">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource PillActionButton}" Content="📌 Nota At" FontSize="11" Padding="8,3" ToolTip="Karalama metnini yapışkan nota gönder" Click="BtnScratchpadToNote_Click"/>
+                                <TextBlock Text="✏️ Anlık Karalama" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBox x:Name="ScratchpadBox" AcceptsReturn="True" TextWrapping="Wrap" Height="95" VerticalScrollBarVisibility="Auto" Padding="8,6" FontSize="12.5" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Tag="Hızlı notlarınızı buraya karalayın..." TextChanged="ScratchpadBox_TextChanged"/>
+                        </StackPanel>
+                    </Border>
+
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource PillActionButton}" Content="🧹 Temizle" FontSize="11" Padding="8,3" Click="BtnClearClipboardHistory_Click"/>
+                        <TextBlock Text="🕒 Pano Geçmişi" FontSize="12.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                    </DockPanel>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="ClipboardHistoryItemsControl">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,7" Margin="0,0,0,7">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,4">
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                    <Button Style="{StaticResource IconToolButton}" Content="📋" FontSize="11.5" Padding="4,1" ToolTip="Panoya Kopyala" Click="BtnCopyClipboardEntry_Click" Tag="{Binding}"/>
+                                                    <Button Style="{StaticResource IconToolButton}" Content="📌" FontSize="11.5" Padding="4,1" ToolTip="Yapışkan Nota Ekle" Click="BtnClipboardEntryToNote_Click" Tag="{Binding}"/>
+                                                    <Button Style="{StaticResource IconToolButton}" Content="✕" FontSize="11" Padding="4,1" ToolTip="Sil" Click="BtnDeleteClipboardEntry_Click" Tag="{Binding}"/>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding CopiedAtText}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding PreviewText}" FontSize="12" TextWrapping="Wrap" Cursor="Hand" ToolTip="Tıklayarak kopyalayın" MouseLeftButtonUp="ClipboardEntryText_Click" Tag="{Binding}"/>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+
             <!-- SOL YAN UYGULAMA PANELİ (WhatsApp, Telegram vb.) -->
             <Border x:Name="SidebarWebDrawer" Grid.Column="1" Width="430" Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,0,1,0" Visibility="Collapsed">
                 <DockPanel>
@@ -947,17 +1155,46 @@
                 </DockPanel>
             </Border>
 
-            <!-- TARAYICI İÇERİK ALANI -->
-            <Grid Grid.Column="2">
+            <!-- TARAYICI İÇERİK ALANI + ALT ENTEGRE TERMİNAL PANELİ -->
+            <Grid x:Name="CenterWorkspaceGrid" Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition x:Name="BrowserContentRow" Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition x:Name="TerminalPanelRow" Height="0"/>
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0">
                 <!-- WebView2 Sekmeleri ve Split View (WebView2'ler doğrudan bu Grid'de kalır) -->
                 <Grid x:Name="WebAreaGrid">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="0" x:Name="SplitColumn"/>
                     </Grid.ColumnDefinitions>
 
-                    <GridSplitter x:Name="SplitDivider" Grid.Column="1" Width="7" HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                    <!-- Split View Üst Kontrol Çubukları (Yalnızca Bölünmüş Görünüm Açıkken Görünür) -->
+                    <Border x:Name="SplitHeaderLeft" Grid.Row="0" Grid.Column="0" Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,0,0,1" Padding="10,5" Visibility="Collapsed">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource PillActionButton}" Content="↔ Yer Değiştir" FontSize="11" Padding="8,2" Margin="6,0,0,0" ToolTip="Sol ve sağ sekmelerin yerini değiştir" Click="BtnSwapSplitTabs_Click"/>
+                            <TextBlock x:Name="SplitLeftTitleText" Text="Sol Sekme" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                    </Border>
+
+                    <Border x:Name="SplitHeaderRight" Grid.Row="0" Grid.Column="2" Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,0,0,1" Padding="10,5" Visibility="Collapsed">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Style="{StaticResource PillActionButton}" Content="↗ Odağa Al" FontSize="11" Padding="8,2" Margin="0,0,4,0" ToolTip="Sağ sekmeyi ana sekmeye getir (yer değiştir)" Click="BtnFocusSplitTab_Click"/>
+                                <Button Style="{StaticResource IconToolButton}" Content="✕" FontSize="11" Padding="6,2" ToolTip="Bölünmüş Görünümü Kapat" Click="BtnCloseSplitView_Click"/>
+                            </StackPanel>
+                            <TextBlock x:Name="SplitRightTitleText" Text="Sağ Sekme" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                    </Border>
+
+                    <GridSplitter x:Name="SplitDivider" Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" Width="7" HorizontalAlignment="Center" VerticalAlignment="Stretch"
                                   ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Cursor="SizeWE"
                                   Background="{DynamicResource BarBgBrush}" Visibility="Collapsed">
                         <GridSplitter.Template>
@@ -975,20 +1212,88 @@
                 </Grid>
 
                 <!-- NATIVE ANA SAYFA DASHBOARD -->
-                <ScrollViewer x:Name="HomePageOverlay" Background="{DynamicResource AppBgBrush}" VerticalScrollBarVisibility="Auto" Visibility="Visible">
-                    <StackPanel MaxWidth="1680" Margin="32,24,32,36">
+                <Grid x:Name="HomePageOverlay" Visibility="Visible"
+                      AllowDrop="True"
+                      DragOver="HomePageOverlay_DragOver"
+                      Drop="HomePageOverlay_Drop"
+                      ContextMenuOpening="HomePageOverlay_ContextMenuOpening">
+                    <Grid.ContextMenu>
+                        <ContextMenu x:Name="HomePageContextMenu" Opened="HomePageContextMenu_Opened">
+                            <MenuItem Header="✨ Otomatik Düzenle (Akıllı Yerleşim)" Click="BtnDashboardAutoArrange_Click"/>
+                            <MenuItem Header="📐 Sayfa Sütun Düzeni">
+                                <MenuItem x:Name="CtxCol1" Header="1 Sütun (Tek Sütun Tam Genişlik)" IsCheckable="True" Tag="1" Click="BtnDashboardSetColumns_Click"/>
+                                <MenuItem x:Name="CtxCol2" Header="2 Sütun (Dengeli Tam Sayfa)" IsCheckable="True" Tag="2" Click="BtnDashboardSetColumns_Click"/>
+                                <MenuItem x:Name="CtxCol3" Header="3 Sütun (Geniş Ekran Tam Sayfa)" IsCheckable="True" Tag="3" Click="BtnDashboardSetColumns_Click"/>
+                            </MenuItem>
+                            <MenuItem Header="🔄 Modülleri Sırala">
+                                <MenuItem Header="Varsayılan Sıra" Tag="default" Click="BtnDashboardSort_Click"/>
+                                <MenuItem Header="Verimlilik Odaklı (Notlar &amp; Hatırlatıcılar Üstte)" Tag="productivity" Click="BtnDashboardSort_Click"/>
+                                <MenuItem Header="Finans &amp; Haber Odaklı (Piyasalar &amp; RSS Üstte)" Tag="news" Click="BtnDashboardSort_Click"/>
+                                <MenuItem Header="Alfabetik (A → Z)" Tag="alpha" Click="BtnDashboardSort_Click"/>
+                            </MenuItem>
+                            <MenuItem x:Name="CtxToggleModuleWidthItem" Header="↔ Bu Modülün Genişliğini Değiştir" Click="BtnCtxToggleModuleWidth_Click" Visibility="Collapsed"/>
+                            <MenuItem Header="👁️ Modülleri Göster / Gizle">
+                                <MenuItem x:Name="CtxShowHero" Header="⛅ Hava Durumu, Saat &amp; Ezan" IsCheckable="True" Tag="hero" Click="BtnCtxToggleModuleVisibility_Click"/>
+                                <MenuItem x:Name="CtxShowFinance" Header="📈 Piyasalar" IsCheckable="True" Tag="finance" Click="BtnCtxToggleModuleVisibility_Click"/>
+                                <MenuItem x:Name="CtxShowBookmarks" Header="🔖 Hızlı Yer İmleri" IsCheckable="True" Tag="bookmarks" Click="BtnCtxToggleModuleVisibility_Click"/>
+                                <MenuItem x:Name="CtxShowReminders" Header="⏰ Zamanlı Hatırlatıcılar" IsCheckable="True" Tag="reminders" Click="BtnCtxToggleModuleVisibility_Click"/>
+                                <MenuItem x:Name="CtxShowNotes" Header="📌 Yapışkan Notlar" IsCheckable="True" Tag="notes" Click="BtnCtxToggleModuleVisibility_Click"/>
+                                <MenuItem x:Name="CtxShowRss" Header="📰 RSS Haber Akışı" IsCheckable="True" Tag="rss" Click="BtnCtxToggleModuleVisibility_Click"/>
+                            </MenuItem>
+                            <Separator/>
+                            <MenuItem Header="🎨 Arka Plan &amp; Duvar Kağıdı" Click="BtnOpenWallpaperModal_Click"/>
+                            <MenuItem Header="↺ Varsayılan Düzene Sıfırla" Click="BtnResetDashboardLayout_Click"/>
+                        </ContextMenu>
+                    </Grid.ContextMenu>
+                    <Border x:Name="HomePageColorBg" Background="{DynamicResource AppBgBrush}"/>
+                    <Image x:Name="HomePageImageBg" Stretch="UniformToFill" Visibility="Collapsed"/>
+                    <Border x:Name="HomePageScrimBg" Background="#33000000" Visibility="Collapsed"/>
+                    <ScrollViewer x:Name="HomePageScrollViewer" Background="Transparent" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="20,12,20,24">
+                        <DockPanel Margin="0,0,0,10">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Style="{StaticResource PillActionButton}" Padding="10,5" Margin="0,0,8,0" Click="BtnDashboardAutoArrange_Click" ToolTip="Modülleri otomatik olarak en dengeli düzene göre hizala">
+                                    <TextBlock Text="✨ Otomatik Düzenle" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </Button>
+                                <Button Style="{StaticResource PillActionButton}" Padding="11,5" Click="BtnOpenWallpaperModal_Click" ToolTip="Ana Sayfa Duvar Kağıdı ve Renk Teması">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="🎨" FontSize="12.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="HomeBgModeBadgeText" Text="Arka Plan" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                            <TextBlock Text="Modülleri ⋮⋮ başlığından sürükleyip istediğiniz yere bırakın • Sağ tık: Düzenle &amp; Sırala" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Opacity="0.72" VerticalAlignment="Center"/>
+                        </DockPanel>
 
-                        <!-- ÜST HERO KARTI: HAVA DURUMU + LED DİJİTAL SAAT + EZAN VAKİTLERİ -->
-                        <Border Style="{StaticResource DashboardCard}" Margin="0,0,0,22">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="1.1*"/>
-                                    <ColumnDefinition Width="1.3*"/>
-                                    <ColumnDefinition Width="1.5*"/>
-                                </Grid.ColumnDefinitions>
+                        <Grid x:Name="DashboardModulesGrid">
+
+                        <!-- MODÜL 1: HAVA DURUMU + LED DİJİTAL SAAT + EZAN VAKİTLERİ -->
+                        <Border x:Name="ModuleHero" Tag="hero" Style="{StaticResource DashboardCard}" Padding="20,14,20,20" VerticalAlignment="Top"
+                                AllowDrop="True" SizeChanged="ModuleHero_SizeChanged"
+                                DragEnter="DashboardModule_DragEnter" DragLeave="DashboardModule_DragLeave" DragOver="DashboardModule_DragOver" Drop="DashboardModule_Drop">
+                            <StackPanel>
+                                <DockPanel Background="Transparent" Margin="0,0,0,8" Cursor="SizeAll" ToolTip="Modülü sürükleyerek taşıyın"
+                                           PreviewMouseLeftButtonDown="DashboardModuleHeader_PreviewMouseLeftButtonDown" MouseMove="DashboardModuleHeader_MouseMove">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconToolButton}" Content="↔" FontSize="12" Padding="6,2" ToolTip="Tam Genişlik / Sütun Genişliği" Tag="hero" Click="BtnToggleModuleWidth_Click"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Opacity="0.72">
+                                        <TextBlock Text="⋮⋮" FontWeight="Bold" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="⛅ Hava, Saat &amp; Vakitler" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <Grid x:Name="HeroInnerGrid">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition x:Name="HeroCol0" Width="1.1*"/>
+                                        <ColumnDefinition x:Name="HeroCol1" Width="1.3*"/>
+                                        <ColumnDefinition x:Name="HeroCol2" Width="1.5*"/>
+                                    </Grid.ColumnDefinitions>
 
                                 <!-- Sol: Konum ve Hava Durumu -->
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                <StackPanel x:Name="HeroWeatherPanel" Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
                                     <Button x:Name="BtnChangeLocation" Style="{StaticResource PillActionButton}" Padding="12,6" HorizontalAlignment="Left" Click="BtnChangeLocation_Click" Margin="0,0,0,12">
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock x:Name="WeatherLocationText" Text="📍 İstanbul, Kadıköy" FontSize="14" FontWeight="SemiBold"/>
@@ -1007,7 +1312,7 @@
                                 </StackPanel>
 
                                 <!-- Orta: LED 7-Segment Tarzı Dijital Saat & Tarih -->
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <StackPanel x:Name="HeroClockPanel" Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <Border Background="{DynamicResource ClockDisplayBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="14" Padding="30,14">
                                         <TextBlock x:Name="ClockTimeText" Text="00:00:00" FontSize="56" FontWeight="Bold" FontFamily="Consolas" Foreground="{DynamicResource ClockLedBrush}" HorizontalAlignment="Center">
                                             <TextBlock.Effect>
@@ -1019,101 +1324,234 @@
                                 </StackPanel>
 
                                 <!-- Sağ: Ezan Vakitleri & Aktif Vakit Vurgusu -->
-                                <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="18,0,0,0">
-                                    <DockPanel Margin="0,0,0,10">
-                                        <Border DockPanel.Dock="Right" Background="{DynamicResource AccentBrush}" CornerRadius="12" Padding="12,4">
-                                            <TextBlock x:Name="NextPrayerCountdownText" Text="--:-- kaldı" FontSize="13" FontWeight="Bold" Foreground="White"/>
+                                <StackPanel x:Name="HeroPrayerPanel" Grid.Row="0" Grid.Column="2" VerticalAlignment="Center" Margin="18,0,0,0">
+                                    <DockPanel Margin="0,0,0,6">
+                                        <Border DockPanel.Dock="Right" Background="{DynamicResource AccentBrush}" CornerRadius="12" Padding="11,4">
+                                            <TextBlock x:Name="NextPrayerCountdownText" Text="--:-- kaldı" FontSize="12.5" FontWeight="Bold" Foreground="White"/>
                                         </Border>
                                         <TextBlock Text="🕌 Ezan Vakitleri" FontWeight="Bold" FontSize="16" VerticalAlignment="Center"/>
                                     </DockPanel>
+                                    <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="9" Padding="10,5" Margin="4,0,4,6">
+                                        <DockPanel>
+                                            <TextBlock x:Name="CurrentPrayerRangeText" DockPanel.Dock="Right" Text="" FontSize="11.5" FontFamily="Consolas" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Ellipse Width="8" Height="8" Fill="{DynamicResource AccentBrush}" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="Şu anki vakit: " FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="CurrentPrayerNameText" Text="Yükleniyor..." FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
                                     <UniformGrid Columns="3">
                                         <Border x:Name="ChipImsak" Style="{StaticResource PrayerChip}">
-                                            <StackPanel HorizontalAlignment="Center">
-                                                <TextBlock Text="İmsak" FontSize="12" Opacity="0.82" HorizontalAlignment="Center"/>
+                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock Text="İmsak" FontSize="12" Opacity="0.85" HorizontalAlignment="Center"/>
                                                 <TextBlock x:Name="PrayerImsakText" Text="--:--" FontSize="16" FontWeight="Bold" FontFamily="Consolas" HorizontalAlignment="Center"/>
+                                                <TextBlock x:Name="ChipImsakActiveTag" Text="● ŞU AN" FontSize="9.5" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,2,0,0" Visibility="Collapsed"/>
                                             </StackPanel>
                                         </Border>
                                         <Border x:Name="ChipGunes" Style="{StaticResource PrayerChip}">
-                                            <StackPanel HorizontalAlignment="Center">
-                                                <TextBlock Text="Güneş" FontSize="12" Opacity="0.82" HorizontalAlignment="Center"/>
+                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock Text="Güneş" FontSize="12" Opacity="0.85" HorizontalAlignment="Center"/>
                                                 <TextBlock x:Name="PrayerGunesText" Text="--:--" FontSize="16" FontWeight="Bold" FontFamily="Consolas" HorizontalAlignment="Center"/>
+                                                <TextBlock x:Name="ChipGunesActiveTag" Text="● ŞU AN" FontSize="9.5" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,2,0,0" Visibility="Collapsed"/>
                                             </StackPanel>
                                         </Border>
                                         <Border x:Name="ChipOgle" Style="{StaticResource PrayerChip}">
-                                            <StackPanel HorizontalAlignment="Center">
-                                                <TextBlock Text="Öğle" FontSize="12" Opacity="0.82" HorizontalAlignment="Center"/>
+                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock Text="Öğle" FontSize="12" Opacity="0.85" HorizontalAlignment="Center"/>
                                                 <TextBlock x:Name="PrayerOgleText" Text="--:--" FontSize="16" FontWeight="Bold" FontFamily="Consolas" HorizontalAlignment="Center"/>
+                                                <TextBlock x:Name="ChipOgleActiveTag" Text="● ŞU AN" FontSize="9.5" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,2,0,0" Visibility="Collapsed"/>
                                             </StackPanel>
                                         </Border>
                                         <Border x:Name="ChipIkindi" Style="{StaticResource PrayerChip}">
-                                            <StackPanel HorizontalAlignment="Center">
-                                                <TextBlock Text="İkindi" FontSize="12" Opacity="0.82" HorizontalAlignment="Center"/>
+                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock Text="İkindi" FontSize="12" Opacity="0.85" HorizontalAlignment="Center"/>
                                                 <TextBlock x:Name="PrayerIkindiText" Text="--:--" FontSize="16" FontWeight="Bold" FontFamily="Consolas" HorizontalAlignment="Center"/>
+                                                <TextBlock x:Name="ChipIkindiActiveTag" Text="● ŞU AN" FontSize="9.5" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,2,0,0" Visibility="Collapsed"/>
                                             </StackPanel>
                                         </Border>
                                         <Border x:Name="ChipAksam" Style="{StaticResource PrayerChip}">
-                                            <StackPanel HorizontalAlignment="Center">
-                                                <TextBlock Text="Akşam" FontSize="12" Opacity="0.82" HorizontalAlignment="Center"/>
+                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock Text="Akşam" FontSize="12" Opacity="0.85" HorizontalAlignment="Center"/>
                                                 <TextBlock x:Name="PrayerAksamText" Text="--:--" FontSize="16" FontWeight="Bold" FontFamily="Consolas" HorizontalAlignment="Center"/>
+                                                <TextBlock x:Name="ChipAksamActiveTag" Text="● ŞU AN" FontSize="9.5" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,2,0,0" Visibility="Collapsed"/>
                                             </StackPanel>
                                         </Border>
                                         <Border x:Name="ChipYatsi" Style="{StaticResource PrayerChip}">
-                                            <StackPanel HorizontalAlignment="Center">
-                                                <TextBlock Text="Yatsı" FontSize="12" Opacity="0.82" HorizontalAlignment="Center"/>
+                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock Text="Yatsı" FontSize="12" Opacity="0.85" HorizontalAlignment="Center"/>
                                                 <TextBlock x:Name="PrayerYatsiText" Text="--:--" FontSize="16" FontWeight="Bold" FontFamily="Consolas" HorizontalAlignment="Center"/>
+                                                <TextBlock x:Name="ChipYatsiActiveTag" Text="● ŞU AN" FontSize="9.5" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,2,0,0" Visibility="Collapsed"/>
                                             </StackPanel>
                                         </Border>
                                     </UniformGrid>
                                 </StackPanel>
                             </Grid>
+                            </StackPanel>
                         </Border>
 
-                        <!-- ORTA SATIR: HIZLI YER İMLERİ + ZAMANLI HATIRLATICILAR -->
-                        <Grid Margin="0,0,0,22">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="22"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-
-                            <!-- Hızlı Yer İmleri -->
-                            <Border Grid.Column="0" Style="{StaticResource DashboardCard}">
-                                <StackPanel>
-                                    <TextBlock Text="🔖 Hızlı Yer İmleri" FontSize="18" FontWeight="Bold" Margin="0,0,0,14"/>
-                                    <Grid Margin="0,0,0,14">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="1.4*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="BmTitleBox" Grid.Column="0" Margin="0,0,8,0" Padding="9,8" FontSize="13.5" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Tag="Başlık (örn: GitHub)" KeyDown="BmBox_KeyDown"/>
-                                        <TextBox x:Name="BmUrlBox" Grid.Column="1" Margin="0,0,8,0" Padding="9,8" FontSize="13.5" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Tag="Örnek URL (https://...)" KeyDown="BmBox_KeyDown"/>
-                                        <Button Grid.Column="2" Content="Ekle" Padding="16,8" FontSize="13.5" FontWeight="SemiBold" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" Cursor="Hand" Click="BtnAddBookmark_Click"/>
-                                    </Grid>
-                                    <ItemsControl x:Name="BookmarksItemsControl">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <WrapPanel/>
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="10" Padding="14,9" Margin="0,0,10,10" Cursor="Hand">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0" MouseLeftButtonDown="BookmarkItem_Click" Tag="{Binding}"/>
-                                                        <Button Content="✕" FontSize="12" Padding="4,0" Background="Transparent" Foreground="{DynamicResource TextSecondaryBrush}" BorderThickness="0" Click="BtnDeleteBookmark_Click" Tag="{Binding}"/>
-                                                    </StackPanel>
+                        <!-- MODÜL 2: DÖVİZ / ALTIN / BORSA MİNİ ŞERİDİ -->
+                        <Border x:Name="FinanceTickerBar" Tag="finance" Style="{StaticResource DashboardCard}" Padding="16,12" VerticalAlignment="Top"
+                                AllowDrop="True"
+                                DragEnter="DashboardModule_DragEnter" DragLeave="DashboardModule_DragLeave" DragOver="DashboardModule_DragOver" Drop="DashboardModule_Drop">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,8" Background="Transparent" Cursor="SizeAll" ToolTip="Modülü sürükleyerek taşıyın"
+                                           PreviewMouseLeftButtonDown="DashboardModuleHeader_PreviewMouseLeftButtonDown" MouseMove="DashboardModuleHeader_MouseMove">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Grid Margin="0,0,6,0">
+                                            <TextBox x:Name="FinanceSymbolInputBox" Width="210" Padding="8,5" FontSize="12"
+                                                     Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}"
+                                                     Tag="Sembol/isim (dolar, thyao, aapl...)"
+                                                     TextChanged="FinanceSymbolInputBox_TextChanged"
+                                                     PreviewKeyDown="FinanceSymbolInputBox_PreviewKeyDown"
+                                                     GotFocus="FinanceSymbolInputBox_GotFocus"
+                                                     LostFocus="FinanceSymbolInputBox_LostFocus"/>
+                                            <Popup x:Name="FinanceSuggestionsPopup"
+                                                   PlacementTarget="{Binding ElementName=FinanceSymbolInputBox}"
+                                                   Placement="Bottom"
+                                                   StaysOpen="False"
+                                                   AllowsTransparency="True"
+                                                   MinWidth="340">
+                                                <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="8" Margin="0,4,0,0" Padding="4">
+                                                    <ListBox x:Name="FinanceSuggestionsListBox"
+                                                             ItemContainerStyle="{StaticResource SuggestionListBoxItemStyle}"
+                                                             Background="Transparent"
+                                                             Foreground="{DynamicResource TextPrimaryBrush}"
+                                                             BorderThickness="0"
+                                                             MaxHeight="250"
+                                                             MouseLeftButtonUp="FinanceSuggestionsListBox_MouseLeftButtonUp"
+                                                             KeyDown="FinanceSuggestionsListBox_KeyDown">
+                                                        <ListBox.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <DockPanel>
+                                                                    <Border DockPanel.Dock="Right" Background="{DynamicResource SurfaceBgBrush}" CornerRadius="5" Padding="6,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding Category}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                                    </Border>
+                                                                    <TextBlock DockPanel.Dock="Left" Text="{Binding Symbol}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" MinWidth="78" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                                    <TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                                </DockPanel>
+                                                            </DataTemplate>
+                                                        </ListBox.ItemTemplate>
+                                                    </ListBox>
                                                 </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </Border>
+                                            </Popup>
+                                        </Grid>
+                                        <Button x:Name="BtnAddFinanceSymbol" Content="➕ Ekle" Padding="10,5" FontSize="12" FontWeight="SemiBold" Margin="0,0,4,0" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" Cursor="Hand" Click="BtnAddFinanceSymbol_Click"/>
+                                        <Button Style="{StaticResource PillActionButton}" Content="🔄" FontSize="12" Padding="8,5" Margin="0,0,4,0" ToolTip="Fiyatları Yenile" Click="BtnRefreshFinance_Click"/>
+                                        <Button Style="{StaticResource IconToolButton}" Content="↔" FontSize="12" Padding="6,3" ToolTip="Tam Genişlik / Sütun Genişliği" Tag="finance" Click="BtnToggleModuleWidth_Click"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="⋮⋮" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" Opacity="0.7" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="📈 Piyasalar" FontSize="15.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <ItemsControl x:Name="FinanceTickersItemsControl">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{DynamicResource SurfaceBgBrush}" CornerRadius="9" Padding="12,7" Margin="0,4,10,4"
+                                                    Cursor="SizeAll" AllowDrop="True" ToolTip="Sürükleyerek sırasını değiştirin"
+                                                    PreviewMouseLeftButtonDown="FinanceTicker_PreviewMouseLeftButtonDown"
+                                                    MouseMove="FinanceTicker_MouseMove"
+                                                    DragEnter="FinanceTicker_DragEnter"
+                                                    DragLeave="FinanceTicker_DragLeave"
+                                                    DragOver="FinanceTicker_DragOver"
+                                                    Drop="FinanceTicker_Drop">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushSubtle}"/>
+                                                        <Setter Property="BorderThickness" Value="1"/>
+                                                        <Setter Property="Opacity" Value="1"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsDragging}" Value="True">
+                                                                <Setter Property="Opacity" Value="0.35"/>
+                                                                <Setter Property="BorderBrush" Value="#F59E0B"/>
+                                                                <Setter Property="BorderThickness" Value="2"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsDragTarget}" Value="True">
+                                                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                                                <Setter Property="BorderThickness" Value="2.5"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding DisplayName}" FontSize="12.5" FontWeight="Bold" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding PriceText}" FontSize="13" FontWeight="SemiBold" FontFamily="Consolas" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding ChangeText}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0">
+                                                        <TextBlock.Foreground>
+                                                            <SolidColorBrush Color="{Binding ChangeColorHex}"/>
+                                                        </TextBlock.Foreground>
+                                                    </TextBlock>
+                                                    <Button Content="✕" FontSize="10.5" Padding="3,0" Background="Transparent" Foreground="{DynamicResource TextSecondaryBrush}" BorderThickness="0" Cursor="Hand" ToolTip="Kaldır" Click="BtnRemoveFinanceSymbol_Click" Tag="{Binding}"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
 
-                            <!-- Zamanlı Hatırlatıcılar -->
-                            <Border Grid.Column="2" Style="{StaticResource DashboardCard}">
-                                <StackPanel>
-                                    <TextBlock Text="⏰ Zamanlı Hatırlatıcılar" FontSize="18" FontWeight="Bold" Margin="0,0,0,14"/>
+                        <!-- MODÜL 3: HIZLI YER İMLERİ -->
+                        <Border x:Name="ModuleBookmarks" Tag="bookmarks" Style="{StaticResource DashboardCard}" VerticalAlignment="Top"
+                                AllowDrop="True"
+                                DragEnter="DashboardModule_DragEnter" DragLeave="DashboardModule_DragLeave" DragOver="DashboardModule_DragOver" Drop="DashboardModule_Drop">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,14" Background="Transparent" Cursor="SizeAll" ToolTip="Modülü sürükleyerek taşıyın"
+                                           PreviewMouseLeftButtonDown="DashboardModuleHeader_PreviewMouseLeftButtonDown" MouseMove="DashboardModuleHeader_MouseMove">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconToolButton}" Content="↔" FontSize="12" Padding="6,2" ToolTip="Tam Genişlik / Sütun Genişliği" Tag="bookmarks" Click="BtnToggleModuleWidth_Click"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="⋮⋮" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource TextSecondaryBrush}" Opacity="0.7" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="🔖 Hızlı Yer İmleri" FontSize="18" FontWeight="Bold" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="1.4*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="BmTitleBox" Grid.Column="0" Margin="0,0,8,0" Padding="9,8" FontSize="13.5" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Tag="Başlık (örn: GitHub)" KeyDown="BmBox_KeyDown"/>
+                                    <TextBox x:Name="BmUrlBox" Grid.Column="1" Margin="0,0,8,0" Padding="9,8" FontSize="13.5" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Tag="Örnek URL (https://...)" KeyDown="BmBox_KeyDown"/>
+                                    <Button Grid.Column="2" Content="Ekle" Padding="16,8" FontSize="13.5" FontWeight="SemiBold" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" Cursor="Hand" Click="BtnAddBookmark_Click"/>
+                                </Grid>
+                                <ItemsControl x:Name="BookmarksItemsControl">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="10" Padding="14,9" Margin="0,0,10,10" Cursor="Hand">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0" MouseLeftButtonDown="BookmarkItem_Click" Tag="{Binding}"/>
+                                                    <Button Content="✕" FontSize="12" Padding="4,0" Background="Transparent" Foreground="{DynamicResource TextSecondaryBrush}" BorderThickness="0" Click="BtnDeleteBookmark_Click" Tag="{Binding}"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- MODÜL 4: ZAMANLI HATIRLATICILAR -->
+                        <Border x:Name="ModuleReminders" Tag="reminders" Style="{StaticResource DashboardCard}" VerticalAlignment="Top"
+                                AllowDrop="True"
+                                DragEnter="DashboardModule_DragEnter" DragLeave="DashboardModule_DragLeave" DragOver="DashboardModule_DragOver" Drop="DashboardModule_Drop">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,14" Background="Transparent" Cursor="SizeAll" ToolTip="Modülü sürükleyerek taşıyın"
+                                           PreviewMouseLeftButtonDown="DashboardModuleHeader_PreviewMouseLeftButtonDown" MouseMove="DashboardModuleHeader_MouseMove">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconToolButton}" Content="↔" FontSize="12" Padding="6,2" ToolTip="Tam Genişlik / Sütun Genişliği" Tag="reminders" Click="BtnToggleModuleWidth_Click"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="⋮⋮" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource TextSecondaryBrush}" Opacity="0.7" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="⏰ Zamanlı Hatırlatıcılar" FontSize="18" FontWeight="Bold" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </DockPanel>
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -1173,26 +1611,88 @@
                                     <Button x:Name="BtnReminderHistory" Content="📜 Geçmiş Hatırlatıcılar" Margin="0,4,0,0" Padding="10,7" FontSize="12.5" FontWeight="SemiBold" Background="{DynamicResource SurfaceBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" Cursor="Hand" Click="BtnOpenReminderHistory_Click"/>
                                 </StackPanel>
                             </Border>
-                        </Grid>
 
-                        <!-- ALT SATIR: RENKLİ VE SÜRÜKLENEBİLİR YAPIŞKAN NOTLAR -->
-                        <Border Style="{StaticResource DashboardCard}">
+                        <!-- MODÜL 5: RENKLİ VE SÜRÜKLENEBİLİR YAPIŞKAN NOTLAR -->
+                        <Border x:Name="ModuleNotes" Tag="notes" Style="{StaticResource DashboardCard}" VerticalAlignment="Top"
+                                AllowDrop="True"
+                                DragEnter="DashboardModule_DragEnter" DragLeave="DashboardModule_DragLeave" DragOver="DashboardModule_DragOver" Drop="DashboardModule_Drop">
                             <StackPanel>
-                                <DockPanel Margin="0,0,0,16">
+                                <DockPanel Margin="0,0,0,14" Background="Transparent" Cursor="SizeAll" ToolTip="Modülü sürükleyerek taşıyın"
+                                           PreviewMouseLeftButtonDown="DashboardModuleHeader_PreviewMouseLeftButtonDown" MouseMove="DashboardModuleHeader_MouseMove">
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBox x:Name="NoteInputBox" Width="320" Padding="10,8" FontSize="13.5" Margin="0,0,8,0" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Tag="Yeni bir not yazın ve Enter'a basın..." KeyDown="NoteInputBox_KeyDown"/>
-                                        <CheckBox x:Name="ChkNewNoteAlarm" Content="⏰ Alarm" VerticalAlignment="Center" Margin="0,0,8,0" Checked="ChkNewNoteAlarm_Changed" Unchecked="ChkNewNoteAlarm_Changed"/>
-                                        <StackPanel x:Name="NewNoteAlarmPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,8,0">
-                                            <DatePicker x:Name="NewNoteRemDatePicker" Width="125" Margin="0,0,6,0" FontSize="12.5" VerticalAlignment="Center"/>
-                                            <TextBox x:Name="NewNoteRemTimeBox" Width="68" Padding="7,8" FontSize="13" MaxLength="5" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Tag="14:30" TextChanged="NewNoteRemTimeBox_TextChanged" KeyDown="NoteInputBox_KeyDown"/>
-                                        </StackPanel>
-                                        <Button Content="➕ Not Ekle" Padding="16,8" FontSize="13.5" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" FontWeight="SemiBold" Cursor="Hand" Click="BtnAddNote_Click"/>
+                                        <TextBox x:Name="NoteSearchBox" Width="175" Padding="9,6" FontSize="12.5" Margin="0,0,6,0" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Tag="🔎 Notlarda ara..." TextChanged="NoteSearchBox_TextChanged"/>
+                                        <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="8" Padding="6,4" Margin="0,0,4,0" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button x:Name="BtnFilterNoteAll" Content="Tümü" FontSize="11" FontWeight="SemiBold" Padding="6,1" Margin="0,0,5,0" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" Cursor="Hand" Tag="" Click="BtnNoteFilterColor_Click" ToolTip="Tüm Renkleri Göster"/>
+                                                <Button Width="15" Height="15" Margin="0,0,4,0" Padding="0" Background="#FEF08A" BorderBrush="#88000000" BorderThickness="1" Cursor="Hand" Tag="#FEF08A" Click="BtnNoteFilterColor_Click" ToolTip="Sadece Sarı Notlar"/>
+                                                <Button Width="15" Height="15" Margin="0,0,4,0" Padding="0" Background="#BBF7D0" BorderBrush="#88000000" BorderThickness="1" Cursor="Hand" Tag="#BBF7D0" Click="BtnNoteFilterColor_Click" ToolTip="Sadece Yeşil Notlar"/>
+                                                <Button Width="15" Height="15" Margin="0,0,4,0" Padding="0" Background="#BAE6FD" BorderBrush="#88000000" BorderThickness="1" Cursor="Hand" Tag="#BAE6FD" Click="BtnNoteFilterColor_Click" ToolTip="Sadece Mavi Notlar"/>
+                                                <Button Width="15" Height="15" Margin="0,0,4,0" Padding="0" Background="#FBCFE8" BorderBrush="#88000000" BorderThickness="1" Cursor="Hand" Tag="#FBCFE8" Click="BtnNoteFilterColor_Click" ToolTip="Sadece Pembe Notlar"/>
+                                                <Button Width="15" Height="15" Padding="0" Background="#DDD6FE" BorderBrush="#88000000" BorderThickness="1" Cursor="Hand" Tag="#DDD6FE" Click="BtnNoteFilterColor_Click" ToolTip="Sadece Lavanta Notlar"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Button Style="{StaticResource IconToolButton}" Content="↔" FontSize="12" Padding="6,3" ToolTip="Tam Genişlik / Sütun Genişliği" Tag="notes" Click="BtnToggleModuleWidth_Click"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="⋮⋮" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource TextSecondaryBrush}" Opacity="0.7" Margin="0,0,7,0" VerticalAlignment="Center"/>
                                         <TextBlock Text="📌 Yapışkan Notlar" FontSize="18" FontWeight="Bold" VerticalAlignment="Center"/>
-                                        <TextBlock Text="  (Sürükleyerek taşıyın, noktalardan renk seçin)" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </DockPanel>
+
+                                <!-- Geliştirilmiş İlk Not Yazma Alanı -->
+                                <Border Background="{DynamicResource AppBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="12" Padding="12,10" Margin="0,0,0,18">
+                                    <StackPanel>
+                                        <Grid MinHeight="52">
+                                            <RichTextBox x:Name="NoteInputBox"
+                                                         Style="{StaticResource NoteRichTextBoxStyle}"
+                                                         MinHeight="52" MaxHeight="140" Padding="2,2"
+                                                         PreviewKeyDown="NoteInputBox_PreviewKeyDown"
+                                                         SelectionChanged="NoteInputBox_SelectionChanged"
+                                                         TextChanged="NoteInputBox_TextChanged">
+                                                <FlowDocument PagePadding="0"/>
+                                            </RichTextBox>
+                                            <TextBlock x:Name="NoteInputPlaceholder"
+                                                       Text="Yeni bir not yazın... (Kalın: Ctrl+B • İtalik: Ctrl+I • Altı çizili: Ctrl+U • Liste: ☑)"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       Opacity="0.5"
+                                                       FontSize="13.5"
+                                                       Margin="4,2,0,0"
+                                                       VerticalAlignment="Top"
+                                                       TextWrapping="Wrap"
+                                                       IsHitTestVisible="False"/>
+                                        </Grid>
+
+                                        <Border BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,1,0,0" Padding="0,9,0,0" Margin="0,8,0,0">
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="Enter: Ekle • Shift+Enter: Alt satır" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Opacity="0.72" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                                    <Button Content="➕ Not Ekle" Padding="16,7" FontSize="13.5" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" FontWeight="SemiBold" Cursor="Hand" Click="BtnAddNote_Click"/>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <ToggleButton x:Name="BtnNewNoteBold" Style="{StaticResource NoteFormatToggleButton}" ToolTip="Kalın Yazı (Ctrl+B)" Margin="0,0,5,0" Padding="9,5" Click="BtnNewNoteBold_Click">
+                                                        <TextBlock Text="B" FontWeight="ExtraBold" FontSize="13"/>
+                                                    </ToggleButton>
+                                                    <ToggleButton x:Name="BtnNewNoteItalic" Style="{StaticResource NoteFormatToggleButton}" ToolTip="İtalik Yazı (Ctrl+I)" Margin="0,0,5,0" Padding="10,5" Click="BtnNewNoteItalic_Click">
+                                                        <TextBlock Text="I" FontStyle="Italic" FontWeight="Bold" FontSize="13"/>
+                                                    </ToggleButton>
+                                                    <ToggleButton x:Name="BtnNewNoteUnderline" Style="{StaticResource NoteFormatToggleButton}" ToolTip="Altı Çizili (Ctrl+U)" Margin="0,0,5,0" Padding="9,5" Click="BtnNewNoteUnderline_Click">
+                                                        <TextBlock Text="U" TextDecorations="Underline" FontWeight="Bold" FontSize="13"/>
+                                                    </ToggleButton>
+                                                    <ToggleButton x:Name="BtnNewNoteHighlight" Style="{StaticResource NoteFormatToggleButton}" ToolTip="Metin Vurgusu (Ctrl+Shift+H)" Margin="0,0,5,0" Padding="9,5" Click="BtnNewNoteHighlight_Click">
+                                                        <TextBlock Text="🖍 Vurgu" FontSize="12" FontWeight="SemiBold"/>
+                                                    </ToggleButton>
+                                                    <Button Style="{StaticResource PillActionButton}" Content="☑ Liste" FontSize="12" FontWeight="SemiBold" Padding="9,5" Margin="0,0,10,0" ToolTip="Kontrol Listesi Maddesi Ekle ([ ])" Click="BtnNewNoteChecklist_Click"/>
+                                                    <Border Width="1" Height="18" Background="{DynamicResource BorderBrushSubtle}" Margin="0,0,10,0"/>
+                                                    <CheckBox x:Name="ChkNewNoteAlarm" Content="⏰ Alarm" VerticalAlignment="Center" Margin="0,0,8,0" Checked="ChkNewNoteAlarm_Changed" Unchecked="ChkNewNoteAlarm_Changed"/>
+                                                    <StackPanel x:Name="NewNoteAlarmPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,8,0">
+                                                        <DatePicker x:Name="NewNoteRemDatePicker" Width="125" Margin="0,0,6,0" FontSize="12.5" VerticalAlignment="Center"/>
+                                                        <TextBox x:Name="NewNoteRemTimeBox" Width="68" Padding="7,6" FontSize="13" MaxLength="5" Background="{DynamicResource SurfaceBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Tag="14:30" TextChanged="NewNoteRemTimeBox_TextChanged" KeyDown="NewNoteRemTimeBox_KeyDown"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
 
                                 <ItemsControl x:Name="StickyNotesItemsControl">
                                     <ItemsControl.ItemsPanel>
@@ -1205,11 +1705,9 @@
                                             <Grid Margin="0,8,18,18" VerticalAlignment="Top">
                                                 <Border x:Name="NoteCard"
                                                         Width="290" MinHeight="155" MaxHeight="265" VerticalAlignment="Top"
-                                                        CornerRadius="4,4,16,4" Padding="16,18,16,16"
-                                                        Cursor="SizeAll" AllowDrop="True"
+                                                        CornerRadius="4,4,16,4" Padding="16,0,16,16"
+                                                        AllowDrop="True"
                                                         RenderTransformOrigin="0.5,0.5"
-                                                        PreviewMouseLeftButtonDown="StickyNote_PreviewMouseLeftButtonDown"
-                                                        MouseMove="StickyNote_MouseMove"
                                                         DragEnter="StickyNote_DragEnter"
                                                         DragLeave="StickyNote_DragLeave"
                                                         DragOver="StickyNote_DragOver"
@@ -1220,6 +1718,10 @@
                                                             <Setter Property="BorderThickness" Value="1,1,2,3"/>
                                                             <Setter Property="Opacity" Value="1"/>
                                                             <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsPinned}" Value="True">
+                                                                    <Setter Property="BorderBrush" Value="#2563EB"/>
+                                                                    <Setter Property="BorderThickness" Value="1.5,3,2,3"/>
+                                                                </DataTrigger>
                                                                 <DataTrigger Binding="{Binding IsDragging}" Value="True">
                                                                     <Setter Property="Opacity" Value="0.35"/>
                                                                     <Setter Property="BorderBrush" Value="#F59E0B"/>
@@ -1275,27 +1777,50 @@
 
                                                     <Grid>
                                                         <DockPanel>
-                                                            <!-- Üst Renk Seçici, Düzenleme ve Silme Çubuğu -->
-                                                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                                                    <Button Content="⏰" FontSize="13" Padding="5,0" Margin="0,0,2,0"
-                                                                            Background="Transparent" Foreground="#333333" BorderThickness="0" Cursor="Hand"
-                                                                            ToolTip="Zamanlı Hatırlatıcı Ekle / Düzenle" Click="BtnSetNoteReminder_Click" Tag="{Binding}"/>
-                                                                    <Button Content="✏️" FontSize="13" Padding="5,0" Margin="0,0,2,0"
-                                                                            Background="Transparent" Foreground="#333333" BorderThickness="0" Cursor="Hand"
-                                                                            ToolTip="Notu Düzenle" Click="BtnEditNote_Click" Tag="{Binding}"/>
-                                                                    <Button Content="✕" FontSize="13" FontWeight="Bold" Padding="5,0"
-                                                                            Background="Transparent" Foreground="#333333" BorderThickness="0" Cursor="Hand"
-                                                                            Click="BtnDeleteNote_Click" Tag="{Binding}"/>
-                                                                </StackPanel>
-                                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                                    <Button Width="16" Height="16" Margin="0,0,5,0" Padding="0" Background="#FEF08A" BorderBrush="#66000000" BorderThickness="1" Cursor="Hand" Tag="#FEF08A" Click="BtnNoteColor_Click" ToolTip="Sarı"/>
-                                                                    <Button Width="16" Height="16" Margin="0,0,5,0" Padding="0" Background="#BBF7D0" BorderBrush="#66000000" BorderThickness="1" Cursor="Hand" Tag="#BBF7D0" Click="BtnNoteColor_Click" ToolTip="Yeşil"/>
-                                                                    <Button Width="16" Height="16" Margin="0,0,5,0" Padding="0" Background="#BAE6FD" BorderBrush="#66000000" BorderThickness="1" Cursor="Hand" Tag="#BAE6FD" Click="BtnNoteColor_Click" ToolTip="Mavi"/>
-                                                                    <Button Width="16" Height="16" Margin="0,0,5,0" Padding="0" Background="#FBCFE8" BorderBrush="#66000000" BorderThickness="1" Cursor="Hand" Tag="#FBCFE8" Click="BtnNoteColor_Click" ToolTip="Pembe"/>
-                                                                    <Button Width="16" Height="16" Margin="0,0,5,0" Padding="0" Background="#DDD6FE" BorderBrush="#66000000" BorderThickness="1" Cursor="Hand" Tag="#DDD6FE" Click="BtnNoteColor_Click" ToolTip="Lavanta"/>
-                                                                </StackPanel>
-                                                            </DockPanel>
+                                                            <!-- Üst Tutamaç, Renk Seçici, Düzenleme ve Silme Çubuğu (Sadece buradan sürüklenir) -->
+                                                            <Border DockPanel.Dock="Top"
+                                                                    Background="Transparent"
+                                                                    Padding="0,16,0,10"
+                                                                    Cursor="SizeAll"
+                                                                    ToolTip="Sürükleyerek taşıyın"
+                                                                    PreviewMouseLeftButtonDown="StickyNote_PreviewMouseLeftButtonDown"
+                                                                    MouseMove="StickyNote_MouseMove">
+                                                                <DockPanel>
+                                                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                                        <Button Content="📌" FontSize="12" Padding="4,0" Margin="0,0,1,0"
+                                                                                Background="Transparent" Foreground="#333333" BorderThickness="0" Cursor="Hand"
+                                                                                ToolTip="Notu Üste Sabitle / Sabitlemeyi Kaldır" Click="BtnPinNote_Click" Tag="{Binding}">
+                                                                            <Button.Style>
+                                                                                <Style TargetType="Button">
+                                                                                    <Setter Property="Opacity" Value="0.42"/>
+                                                                                    <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding IsPinned}" Value="True">
+                                                                                            <Setter Property="Opacity" Value="1.0"/>
+                                                                                        </DataTrigger>
+                                                                                    </Style.Triggers>
+                                                                                </Style>
+                                                                            </Button.Style>
+                                                                        </Button>
+                                                                        <Button Content="⏰" FontSize="13" Padding="4,0" Margin="0,0,1,0"
+                                                                                Background="Transparent" Foreground="#333333" BorderThickness="0" Cursor="Hand"
+                                                                                ToolTip="Zamanlı Hatırlatıcı Ekle / Düzenle" Click="BtnSetNoteReminder_Click" Tag="{Binding}"/>
+                                                                        <Button Content="✏️" FontSize="13" Padding="4,0" Margin="0,0,1,0"
+                                                                                Background="Transparent" Foreground="#333333" BorderThickness="0" Cursor="Hand"
+                                                                                ToolTip="Notu Düzenle" Click="BtnEditNote_Click" Tag="{Binding}"/>
+                                                                        <Button Content="✕" FontSize="13" FontWeight="Bold" Padding="4,0"
+                                                                                Background="Transparent" Foreground="#333333" BorderThickness="0" Cursor="Hand"
+                                                                                Click="BtnDeleteNote_Click" Tag="{Binding}"/>
+                                                                    </StackPanel>
+                                                                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                        <Button Width="16" Height="16" Margin="0,0,5,0" Padding="0" Background="#FEF08A" BorderBrush="#66000000" BorderThickness="1" Cursor="Hand" Tag="#FEF08A" Click="BtnNoteColor_Click" ToolTip="Sarı"/>
+                                                                        <Button Width="16" Height="16" Margin="0,0,5,0" Padding="0" Background="#BBF7D0" BorderBrush="#66000000" BorderThickness="1" Cursor="Hand" Tag="#BBF7D0" Click="BtnNoteColor_Click" ToolTip="Yeşil"/>
+                                                                        <Button Width="16" Height="16" Margin="0,0,5,0" Padding="0" Background="#BAE6FD" BorderBrush="#66000000" BorderThickness="1" Cursor="Hand" Tag="#BAE6FD" Click="BtnNoteColor_Click" ToolTip="Mavi"/>
+                                                                        <Button Width="16" Height="16" Margin="0,0,5,0" Padding="0" Background="#FBCFE8" BorderBrush="#66000000" BorderThickness="1" Cursor="Hand" Tag="#FBCFE8" Click="BtnNoteColor_Click" ToolTip="Pembe"/>
+                                                                        <Button Width="16" Height="16" Margin="0,0,5,0" Padding="0" Background="#DDD6FE" BorderBrush="#66000000" BorderThickness="1" Cursor="Hand" Tag="#DDD6FE" Click="BtnNoteColor_Click" ToolTip="Lavanta"/>
+                                                                    </StackPanel>
+                                                                    <TextBlock Text="⋮⋮" FontSize="12" FontWeight="Bold" Foreground="#55000000" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                                                </DockPanel>
+                                                            </Border>
                                                             <TextBlock DockPanel.Dock="Bottom" Text="{Binding CreatedAtText}" FontSize="10.5" Foreground="#551F2937" Margin="0,6,0,0"/>
                                                             <Border DockPanel.Dock="Bottom" Margin="0,6,0,0" Padding="7,4" CornerRadius="6" Background="#22000000"
                                                                     Visibility="{Binding HasReminder, Converter={StaticResource BoolToVis}}">
@@ -1317,35 +1842,19 @@
                                                                     </TextBlock>
                                                                 </DockPanel>
                                                             </Border>
-                                                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="165" Padding="0,0,4,0">
-                                                                <ScrollViewer.Resources>
-                                                                    <Style TargetType="ScrollBar">
-                                                                        <Setter Property="Width" Value="5"/>
-                                                                        <Setter Property="MinWidth" Value="5"/>
-                                                                        <Setter Property="Background" Value="Transparent"/>
-                                                                        <Setter Property="Template">
-                                                                            <Setter.Value>
-                                                                                <ControlTemplate TargetType="ScrollBar">
-                                                                                    <Track x:Name="PART_Track" IsDirectionReversed="True">
-                                                                                        <Track.Thumb>
-                                                                                            <Thumb Cursor="Hand">
-                                                                                                <Thumb.Template>
-                                                                                                    <ControlTemplate TargetType="Thumb">
-                                                                                                        <Border CornerRadius="2.5" Background="#44000000"/>
-                                                                                                    </ControlTemplate>
-                                                                                                </Thumb.Template>
-                                                                                            </Thumb>
-                                                                                        </Track.Thumb>
-                                                                                    </Track>
-                                                                                </ControlTemplate>
-                                                                            </Setter.Value>
-                                                                        </Setter>
-                                                                    </Style>
-                                                                </ScrollViewer.Resources>
-                                                                <TextBlock Foreground="#1F2937" TextWrapping="Wrap" FontSize="14.5" FontWeight="Medium" LineHeight="21"
-                                                                           Loaded="StickyNoteTextBlock_Loaded"
-                                                                           DataContextChanged="StickyNoteTextBlock_DataContextChanged"/>
-                                                            </ScrollViewer>
+                                                            <RichTextBox Style="{StaticResource NoteCardRichTextBoxStyle}"
+                                                                         MaxHeight="165"
+                                                                         Loaded="StickyNoteRichBox_Loaded"
+                                                                         DataContextChanged="StickyNoteRichBox_DataContextChanged"
+                                                                         PreviewMouseWheel="StickyNoteRichBox_PreviewMouseWheel">
+                                                                <RichTextBox.ContextMenu>
+                                                                    <ContextMenu>
+                                                                        <MenuItem Header="📋 Seçili Metni Kopyala" Command="ApplicationCommands.Copy"/>
+                                                                        <MenuItem Header="📄 Tüm Notu Kopyala" Click="BtnCopyFullNote_Click" Tag="{Binding}"/>
+                                                                    </ContextMenu>
+                                                                </RichTextBox.ContextMenu>
+                                                                <FlowDocument PagePadding="0"/>
+                                                            </RichTextBox>
                                                         </DockPanel>
 
                                                         <!-- Sağ Alt 3D Kıvrık Kağıt Köşesi -->
@@ -1367,8 +1876,106 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- MODÜL 6: RSS / FAVORİ HABER AKIŞI KARTI -->
+                        <Border x:Name="RssFeedCard" Tag="rss" Style="{StaticResource DashboardCard}" VerticalAlignment="Top"
+                                AllowDrop="True" SizeChanged="RssFeedCard_SizeChanged"
+                                DragEnter="DashboardModule_DragEnter" DragLeave="DashboardModule_DragLeave" DragOver="DashboardModule_DragOver" Drop="DashboardModule_Drop">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,12" Background="Transparent" Cursor="SizeAll" ToolTip="Modülü sürükleyerek taşıyın"
+                                           PreviewMouseLeftButtonDown="DashboardModuleHeader_PreviewMouseLeftButtonDown" MouseMove="DashboardModuleHeader_MouseMove">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBox x:Name="RssTitleInputBox" Width="120" Padding="8,6" FontSize="12.5" Margin="0,0,6,0" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Tag="Başlık (isteğe bağlı)" KeyDown="RssInputBox_KeyDown"/>
+                                        <TextBox x:Name="RssUrlInputBox" Width="215" Padding="8,6" FontSize="12.5" Margin="0,0,6,0" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Tag="RSS adresi (https://.../rss)" KeyDown="RssInputBox_KeyDown"/>
+                                        <Button Content="➕ Kaynak Ekle" Padding="11,6" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,4,0" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" Cursor="Hand" Click="BtnAddRssFeed_Click"/>
+                                        <Button Style="{StaticResource PillActionButton}" Content="🔄" Padding="9,6" FontSize="12.5" Margin="0,0,4,0" ToolTip="Haberleri Yenile" Click="BtnRefreshRss_Click"/>
+                                        <Button Style="{StaticResource IconToolButton}" Content="↔" FontSize="12" Padding="6,3" ToolTip="Tam Genişlik / Sütun Genişliği" Tag="rss" Click="BtnToggleModuleWidth_Click"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="⋮⋮" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource TextSecondaryBrush}" Opacity="0.7" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="📰 RSS Haber Akışı" FontSize="18" FontWeight="Bold" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <!-- Ekli RSS Kaynakları ve Filtreler -->
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <Button x:Name="BtnRssFilterAll" Content="Tümü" Padding="10,4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,8,0" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" Cursor="Hand" Tag="" Click="BtnFilterRssSource_Click"/>
+                                    <ItemsControl x:Name="RssSourcesItemsControl">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="8" Padding="9,4" Margin="0,0,8,4">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Cursor="Hand" VerticalAlignment="Center" Margin="0,0,7,0" MouseLeftButtonUp="RssSourceChip_Click" Tag="{Binding}"/>
+                                                        <Button Content="✕" FontSize="10.5" Padding="2,0" Background="Transparent" Foreground="{DynamicResource TextSecondaryBrush}" BorderThickness="0" Cursor="Hand" ToolTip="Kaynağı Kaldır" Click="BtnRemoveRssFeed_Click" Tag="{Binding}"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <ScrollViewer MaxHeight="340" VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl x:Name="RssArticlesItemsControl">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <UniformGrid Columns="2"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,0,10,8" Cursor="Hand" MouseLeftButtonUp="RssArticle_Click" Tag="{Binding}">
+                                                    <DockPanel>
+                                                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4">
+                                                            <Border Background="{DynamicResource AccentBrush}" CornerRadius="5" Padding="6,1" Margin="0,0,8,0">
+                                                                <TextBlock Text="{Binding SourceTitle}" FontSize="10.5" FontWeight="Bold" Foreground="White"/>
+                                                            </Border>
+                                                            <TextBlock Text="{Binding PublishedText}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </StackPanel>
+                        </Border>
+                        </Grid>
+
+                        <!-- ALT BİLGİ / GELİŞTİRİCİ & SÜRÜM ÇUBUĞU -->
+                        <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="12" Padding="18,11" Margin="0,4,0,0">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Background="#2200B37E" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,0,8,0">
+                                        <TextBlock x:Name="HomeFooterAppVersionText" Text="Sürüm: v1.0.18" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                                    </Border>
+                                    <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,0,8,0">
+                                        <TextBlock x:Name="HomeFooterWebViewText" Text="WebView2: --" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    </Border>
+                                    <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,0,8,0">
+                                        <TextBlock x:Name="HomeFooterDotNetText" Text=".NET 8" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    </Border>
+                                    <Button Style="{StaticResource PillActionButton}" Content="🔄 Güncelleme" FontSize="11.5" Padding="9,3" ToolTip="Yeni sürüm kontrolü yap" Click="BtnCheckUpdates_Click"/>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="🛡️ Özel Tarayıcı" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <TextBlock Text="•" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <TextBlock Text="Developer:" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <Border Background="{DynamicResource AccentBrush}" CornerRadius="6" Padding="9,3" Cursor="Hand" ToolTip="GitHub sayfasını aç (github.com/bytuna)" MouseLeftButtonUp="FooterDeveloperLink_Click">
+                                        <TextBlock Text="ByTuna" FontSize="12" FontWeight="Bold" Foreground="White"/>
+                                    </Border>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
                     </StackPanel>
-                </ScrollViewer>
+                    </ScrollViewer>
+                </Grid>
 
                 <!-- CHROME TARZI GİZLİ MOD ANA SAYFASI -->
                 <Grid x:Name="IncognitoHomeOverlay" Background="#16131C" Visibility="Collapsed">
@@ -1421,6 +2028,135 @@
                         <Button Style="{StaticResource IconToolButton}" Content="✕" Click="BtnClosePrayerToast_Click"/>
                     </StackPanel>
                 </Border>
+                </Grid>
+
+                <!-- TERMİNAL BOYUTLANDIRMA AYIRICISI -->
+                <GridSplitter x:Name="TerminalGridSplitter"
+                              Grid.Row="1"
+                              Height="5"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Center"
+                              Background="{DynamicResource BorderBrushSubtle}"
+                              Cursor="SizeNS"
+                              Visibility="Collapsed"/>
+
+                <!-- ALT ENTEGRE TERMİNAL PANELİ (PowerShell, PowerShell 7, CMD, Git Bash, WSL) -->
+                <Border x:Name="TerminalDrawer"
+                        Grid.Row="2"
+                        Background="#0D1117"
+                        BorderBrush="{DynamicResource BorderBrushSubtle}"
+                        BorderThickness="0,1,0,0"
+                        Visibility="Collapsed">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Terminal Üst Araç & Sekme Çubuğu -->
+                        <Border Grid.Row="0" Background="#161B22" BorderBrush="#263042" BorderThickness="0,0,0,1" Padding="10,5">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ComboBox x:Name="TerminalShellComboBox"
+                                              Width="160"
+                                              FontSize="12"
+                                              Padding="8,4"
+                                              Margin="0,0,6,0"
+                                              DisplayMemberPath="DisplayName"
+                                              ToolTip="Yeni sekmede açılacak kabuk (PowerShell, CMD, Bash, WSL)"/>
+                                    <Button Style="{StaticResource PillActionButton}" Content="➕ Yeni" FontSize="11.5" Padding="9,4" Margin="0,0,8,0" ToolTip="Seçili kabuk ile yeni terminal sekmesi aç" Click="BtnNewTerminalTab_Click"/>
+                                    <Border Width="1" Height="16" Background="#30363D" Margin="0,0,8,0"/>
+                                    <Button Style="{StaticResource IconToolButton}" Content="📂" Foreground="#CBD5E1" Padding="6,4" ToolTip="Çalışma Dizini Seç" Click="BtnTerminalPickDir_Click"/>
+                                    <Button Style="{StaticResource IconToolButton}" Content="🛑" Foreground="#F87171" Padding="6,4" ToolTip="Çalışan Komutu Durdur (Ctrl+C)" Click="BtnTerminalStop_Click"/>
+                                    <Button Style="{StaticResource IconToolButton}" Content="🧹" Foreground="#CBD5E1" Padding="6,4" ToolTip="Ekranı Temizle (cls / Ctrl+L)" Click="BtnTerminalClear_Click"/>
+                                    <Button Style="{StaticResource IconToolButton}" Content="🔄" Foreground="#CBD5E1" Padding="6,4" ToolTip="Oturumu Yeniden Başlat" Click="BtnTerminalRestart_Click"/>
+                                    <Button Style="{StaticResource IconToolButton}" Content="↗" Foreground="#CBD5E1" Padding="6,4" ToolTip="Harici Windows Terminal / PowerShell Penceresinde Aç" Click="BtnTerminalOpenExternal_Click"/>
+                                    <Button x:Name="BtnTerminalMaximize" Style="{StaticResource IconToolButton}" Content="⤢" Foreground="#CBD5E1" Padding="6,4" ToolTip="Terminali Büyüt / Küçült" Click="BtnTerminalMaximize_Click"/>
+                                    <Button Style="{StaticResource IconToolButton}" Content="✕" Foreground="#CBD5E1" Padding="6,4" ToolTip="Terminal Panelini Gizle (Oturumlar arka planda açık kalır)" Click="BtnTerminalToggle_Click"/>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="&gt;_ TERMINAL" FontSize="11.5" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" MaxWidth="620">
+                                        <StackPanel x:Name="TerminalTabsBarPanel" Orientation="Horizontal"/>
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Terminal Çıktı Alanı (ANSI Renkli FlowDocument) -->
+                        <RichTextBox x:Name="TerminalOutputBox"
+                                     Grid.Row="1"
+                                     IsReadOnly="True"
+                                     IsDocumentEnabled="True"
+                                     VerticalScrollBarVisibility="Auto"
+                                     HorizontalScrollBarVisibility="Auto"
+                                     Background="#0D1117"
+                                     Foreground="#E2E8F0"
+                                     BorderThickness="0"
+                                     Padding="4"
+                                     FontFamily="Consolas, Cascadia Mono, Courier New"
+                                     FontSize="13">
+                            <RichTextBox.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Seçimi Kopyala" Command="ApplicationCommands.Copy"/>
+                                    <MenuItem Header="Tümünü Seç" Command="ApplicationCommands.SelectAll"/>
+                                    <Separator/>
+                                    <MenuItem Header="Çalışma Dizinini Kopyala" Click="BtnTerminalCopyCwd_Click"/>
+                                    <MenuItem Header="Çıktıyı Temizle" Click="BtnTerminalClear_Click"/>
+                                </ContextMenu>
+                            </RichTextBox.ContextMenu>
+                        </RichTextBox>
+
+                        <!-- Komut Giriş Çubuğu -->
+                        <Border Grid.Row="2" Background="#111827" BorderBrush="#263042" BorderThickness="0,1,0,0" Padding="10,6">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                    <Border Background="#1E293B" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,6,0">
+                                        <TextBlock x:Name="TerminalPromptBadge" Text="PS" FontSize="11" FontWeight="Bold" Foreground="#38BDF8" FontFamily="Consolas"/>
+                                    </Border>
+                                    <TextBlock x:Name="TerminalCwdText"
+                                               Text="C:\Users"
+                                               MaxWidth="320"
+                                               TextTrimming="CharacterEllipsis"
+                                               FontSize="12"
+                                               FontFamily="Consolas"
+                                               Foreground="#34D399"
+                                               VerticalAlignment="Center"
+                                               Cursor="Hand"
+                                               ToolTip="Çalışma dizinini kopyalamak için tıklayın"
+                                               MouseLeftButtonUp="BtnTerminalCopyCwd_Click"/>
+                                    <TextBlock Text="&gt;" FontSize="13" FontWeight="Bold" FontFamily="Consolas" Foreground="#38BDF8" Margin="4,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+
+                                <Button DockPanel.Dock="Right"
+                                        Content="Çalıştır ↵"
+                                        Padding="12,5"
+                                        Margin="8,0,0,0"
+                                        Background="{DynamicResource AccentBrush}"
+                                        Foreground="White"
+                                        BorderThickness="0"
+                                        FontSize="12"
+                                        FontWeight="SemiBold"
+                                        Cursor="Hand"
+                                        Click="BtnTerminalRunCommand_Click"/>
+
+                                <TextBox x:Name="TerminalInputBox"
+                                         Tag="Komut yazın (Enter: Çalıştır • ↑↓: Geçmiş • Tab: Tamamla • Ctrl+C: Durdur)..."
+                                         Background="Transparent"
+                                         Foreground="#F8FAFC"
+                                         CaretBrush="#38BDF8"
+                                         BorderThickness="0"
+                                         FontFamily="Consolas, Cascadia Mono, Courier New"
+                                         FontSize="13"
+                                         Padding="4,4"
+                                         VerticalContentAlignment="Center"
+                                         PreviewKeyDown="TerminalInputBox_PreviewKeyDown"/>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                </Border>
             </Grid>
 
             <!-- GEMİNİ ASİSTAN YAN PANELİ -->
@@ -1446,6 +2182,28 @@
                         </DockPanel>
 
                         <TextBlock Text="Hızlı Araçlar" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,8"/>
+                        <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource PillActionButton}" Content="Varsayılan" FontSize="10.5" Padding="7,2" Click="BtnResetAccentColor_Click"/>
+                                    <TextBlock Text="🎨 Vurgu Rengi (Accent)" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <WrapPanel>
+                                    <Button Width="22" Height="22" Margin="0,0,6,4" Background="#00B37E" BorderBrush="#66FFFFFF" BorderThickness="1" Cursor="Hand" Tag="#00B37E" Click="BtnPickAccentColor_Click" ToolTip="Zümrüt"/>
+                                    <Button Width="22" Height="22" Margin="0,0,6,4" Background="#0284C7" BorderBrush="#66FFFFFF" BorderThickness="1" Cursor="Hand" Tag="#0284C7" Click="BtnPickAccentColor_Click" ToolTip="Okyanus"/>
+                                    <Button Width="22" Height="22" Margin="0,0,6,4" Background="#8B5CF6" BorderBrush="#66FFFFFF" BorderThickness="1" Cursor="Hand" Tag="#8B5CF6" Click="BtnPickAccentColor_Click" ToolTip="Mor"/>
+                                    <Button Width="22" Height="22" Margin="0,0,6,4" Background="#6366F1" BorderBrush="#66FFFFFF" BorderThickness="1" Cursor="Hand" Tag="#6366F1" Click="BtnPickAccentColor_Click" ToolTip="İndigo"/>
+                                    <Button Width="22" Height="22" Margin="0,0,6,4" Background="#EC4899" BorderBrush="#66FFFFFF" BorderThickness="1" Cursor="Hand" Tag="#EC4899" Click="BtnPickAccentColor_Click" ToolTip="Pembe"/>
+                                    <Button Width="22" Height="22" Margin="0,0,6,4" Background="#F43F5E" BorderBrush="#66FFFFFF" BorderThickness="1" Cursor="Hand" Tag="#F43F5E" Click="BtnPickAccentColor_Click" ToolTip="Mercan"/>
+                                    <Button Width="22" Height="22" Margin="0,0,6,4" Background="#F97316" BorderBrush="#66FFFFFF" BorderThickness="1" Cursor="Hand" Tag="#F97316" Click="BtnPickAccentColor_Click" ToolTip="Turuncu"/>
+                                    <Button Width="22" Height="22" Margin="0,0,0,4" Background="#EAB308" BorderBrush="#66FFFFFF" BorderThickness="1" Cursor="Hand" Tag="#EAB308" Click="BtnPickAccentColor_Click" ToolTip="Altın"/>
+                                </WrapPanel>
+                                <DockPanel Margin="0,4,0,0">
+                                    <Button DockPanel.Dock="Right" Content="Uygula" Padding="9,4" FontSize="11" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" Cursor="Hand" Click="BtnApplyCustomAccentColor_Click"/>
+                                    <TextBox x:Name="AccentHexBox" Tag="#RRGGBB özel renk..." Padding="6,4" FontSize="11" Margin="0,0,6,0" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
                         <UniformGrid Columns="2" Margin="0,0,0,16">
                             <Button Style="{StaticResource GradientIconButton}" Margin="3" Padding="8,10" Click="BtnToggleTheme_Click">
                                 <Button.Background>
@@ -1527,12 +2285,16 @@
                                 </Button>
                                 <StackPanel x:Name="PrivacyShieldBody" Visibility="Collapsed" Margin="0,10,0,2">
                                     <ui:ToggleSwitch x:Name="ChkAdBlock" Content="Reklam ve Tracker Engelleyici (uBlock)" IsChecked="True" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
+                                    <ui:ToggleSwitch x:Name="ChkCookieBannerBlocker" Content="🍪 Çerez Onay Kutularını Otomatik Kapat" ToolTip="Web sitelerindeki çerez izin kutularını otomatik reddeder veya gizler." IsChecked="True" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
                                     <ui:ToggleSwitch x:Name="ChkFingerprint" Content="Yerleşik İzleme Koruması (Edge)" ToolTip="Microsoft Edge'in yerel Temel (Basic) İzleme Korumasını kullanır; siteler arası SSO girişlerini bozmaz." IsChecked="True" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
                                     <ui:ToggleSwitch x:Name="ChkBlockCookies" Content="Her Sayfada Çerezleri Sil" ToolTip="Dikkat: Açıkken her sayfa yüklenişinde site oturum çerezleri silinir." IsChecked="False" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
                                     <ui:ToggleSwitch x:Name="ChkRememberTabs" Content="Kapanışta Sekmeleri Hatırla" IsChecked="True" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
                                     <ui:ToggleSwitch x:Name="ChkAutoSleepTabs" Content="Kullanılmayan Sekmeleri Uyut" ToolTip="Açıkken 15 dakika kullanılmayan sekmeler RAM tasarrufu için otomatik uyutulur. Kapalıyken sekmeleri sağ tık menüsünden manuel uyutabilirsiniz." IsChecked="False" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
                                     <ui:ToggleSwitch x:Name="ChkMinimizeToTray" Content="Kapatınca Sistem Tepsisinde Çalış" IsChecked="False" Margin="0,4" Checked="PrivacyCheck_Changed" Unchecked="PrivacyCheck_Changed"/>
+                                    <ui:ToggleSwitch x:Name="ChkShowFinanceTicker" Content="📈 Ana Sayfa Piyasalar Şeridi" IsChecked="True" Margin="0,4" Checked="DashboardWidgetToggle_Changed" Unchecked="DashboardWidgetToggle_Changed"/>
+                                    <ui:ToggleSwitch x:Name="ChkShowRssFeed" Content="📰 Ana Sayfa RSS Haber Akışı" IsChecked="True" Margin="0,4" Checked="DashboardWidgetToggle_Changed" Unchecked="DashboardWidgetToggle_Changed"/>
                                     <ui:ToggleSwitch x:Name="ChkRunOnStartup" Content="Windows Açılışında Başlat" IsChecked="False" Margin="0,4" Checked="ChkRunOnStartup_Changed" Unchecked="ChkRunOnStartup_Changed"/>
+                                    <Button x:Name="BtnResetAllSiteZooms" Style="{StaticResource PillActionButton}" Content="🔍 Site Zoom Hafızasını Sıfırla (0)" Margin="0,6,0,0" Padding="8,6" FontSize="11.5" Click="BtnResetAllSiteZooms_Click"/>
                                 </StackPanel>
                             </StackPanel>
                         </Border>
@@ -2007,13 +2769,50 @@
 
         <!-- YAPIŞKAN NOT DÜZENLEME MODALI -->
         <Grid x:Name="EditNoteModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
-            <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="400" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
+            <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="480" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,12">
                         <Button DockPanel.Dock="Right" Style="{StaticResource IconToolButton}" Content="✕" Click="BtnCloseEditNote_Click"/>
                         <TextBlock Text="✏️ Yapışkan Notu Düzenle" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
                     </DockPanel>
-                    <TextBox x:Name="EditNoteTextBox" Tag="Not içeriğini yazın..." AcceptsReturn="True" TextWrapping="Wrap" Height="130" VerticalScrollBarVisibility="Auto" Padding="10,8" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Margin="0,0,0,14"/>
+                    <DockPanel Margin="0,0,0,8">
+                        <TextBlock DockPanel.Dock="Right" Text="Ctrl+Enter: Kaydet" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Opacity="0.75" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal">
+                            <ToggleButton x:Name="BtnEditNoteBold" Style="{StaticResource NoteFormatToggleButton}" ToolTip="Kalın Yazı (Ctrl+B)" Margin="0,0,5,0" Padding="9,4" Click="BtnEditNoteBold_Click">
+                                <TextBlock Text="B" FontWeight="ExtraBold" FontSize="13"/>
+                            </ToggleButton>
+                            <ToggleButton x:Name="BtnEditNoteItalic" Style="{StaticResource NoteFormatToggleButton}" ToolTip="İtalik Yazı (Ctrl+I)" Margin="0,0,5,0" Padding="10,4" Click="BtnEditNoteItalic_Click">
+                                <TextBlock Text="I" FontStyle="Italic" FontWeight="Bold" FontSize="13"/>
+                            </ToggleButton>
+                            <ToggleButton x:Name="BtnEditNoteUnderline" Style="{StaticResource NoteFormatToggleButton}" ToolTip="Altı Çizili (Ctrl+U)" Margin="0,0,5,0" Padding="9,4" Click="BtnEditNoteUnderline_Click">
+                                <TextBlock Text="U" TextDecorations="Underline" FontWeight="Bold" FontSize="13"/>
+                            </ToggleButton>
+                            <ToggleButton x:Name="BtnEditNoteHighlight" Style="{StaticResource NoteFormatToggleButton}" ToolTip="Metin Vurgusu (Ctrl+Shift+H)" Margin="0,0,5,0" Padding="8,4" Click="BtnEditNoteHighlight_Click">
+                                <TextBlock Text="🖍 Vurgu" FontSize="12" FontWeight="SemiBold"/>
+                            </ToggleButton>
+                            <Button Style="{StaticResource PillActionButton}" Content="☑ Liste" FontSize="12" FontWeight="SemiBold" Padding="8,4" ToolTip="Kontrol Listesi Maddesi Ekle ([ ])" Click="BtnEditNoteChecklist_Click"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <Border Background="{DynamicResource AppBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,14">
+                        <Grid Height="140">
+                            <RichTextBox x:Name="EditNoteTextBox"
+                                         Style="{StaticResource NoteRichTextBoxStyle}"
+                                         Padding="0"
+                                         PreviewKeyDown="EditNoteTextBox_PreviewKeyDown"
+                                         SelectionChanged="EditNoteTextBox_SelectionChanged"
+                                         TextChanged="EditNoteTextBox_TextChanged">
+                                <FlowDocument PagePadding="0"/>
+                            </RichTextBox>
+                            <TextBlock x:Name="EditNotePlaceholder"
+                                       Text="Not içeriğini yazın..."
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Opacity="0.5"
+                                       FontSize="13.5"
+                                       Margin="2,0,0,0"
+                                       VerticalAlignment="Top"
+                                       IsHitTestVisible="False"/>
+                        </Grid>
+                    </Border>
                     <Button Content="Değişiklikleri Kaydet" Padding="10,8" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" FontWeight="SemiBold" Cursor="Hand" Click="BtnSaveEditNote_Click"/>
                 </StackPanel>
             </Border>
@@ -2286,6 +3085,100 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- ANA SAYFA DUVAR KAĞIDI & DİNAMİK ARKA PLAN MODALI -->
+        <Grid x:Name="WallpaperModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
+            <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="480" Padding="20" VerticalAlignment="Center" HorizontalAlignment="Center">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,14">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconToolButton}" Content="✕" Click="BtnCloseWallpaperModal_Click"/>
+                        <TextBlock Text="🎨 Ana Sayfa Arka Planı &amp; Duvar Kağıdı" FontSize="15.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                    </DockPanel>
+
+                    <TextBlock Text="Görünüm Modu:" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+                    <UniformGrid Columns="2" Margin="0,0,0,14">
+                        <Button x:Name="BtnBgModeDefault" Style="{StaticResource PillActionButton}" Content="🌓 Varsayılan Tema" Margin="0,0,6,6" Padding="10,8" Click="BtnSelectBgMode_Click" Tag="default"/>
+                        <Button x:Name="BtnBgModeDynamic" Style="{StaticResource PillActionButton}" Content="🌅 Saate Göre Dinamik" Margin="6,0,0,6" Padding="10,8" Click="BtnSelectBgMode_Click" Tag="dynamic_time"/>
+                        <Button x:Name="BtnBgModeDaily" Style="{StaticResource PillActionButton}" Content="🖼️ Günlük Duvar Kağıdı" Margin="0,0,6,0" Padding="10,8" Click="BtnSelectBgMode_Click" Tag="daily_wallpaper"/>
+                        <Button x:Name="BtnBgModeCustomImg" Style="{StaticResource PillActionButton}" Content="📁 Bilgisayardan Görsel Seç" Margin="6,0,0,0" Padding="10,8" Click="BtnPickCustomWallpaper_Click"/>
+                    </UniformGrid>
+
+                    <TextBlock Text="Özel Renk / Gradyan Paleti:" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+                    <WrapPanel Margin="0,0,0,12">
+                        <Button Width="42" Height="32" Margin="0,0,8,8" Cursor="Hand" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" Tag="#0F766E" Click="BtnPickBgColor_Click" ToolTip="Okyanus Turkuazı">
+                            <Button.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#0F766E" Offset="0"/><GradientStop Color="#0284C7" Offset="1"/></LinearGradientBrush></Button.Background>
+                        </Button>
+                        <Button Width="42" Height="32" Margin="0,0,8,8" Cursor="Hand" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" Tag="#166534" Click="BtnPickBgColor_Click" ToolTip="Orman Yeşili">
+                            <Button.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#166534" Offset="0"/><GradientStop Color="#059669" Offset="1"/></LinearGradientBrush></Button.Background>
+                        </Button>
+                        <Button Width="42" Height="32" Margin="0,0,8,8" Cursor="Hand" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" Tag="#4338CA" Click="BtnPickBgColor_Click" ToolTip="Kuzey Işıkları">
+                            <Button.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#4338CA" Offset="0"/><GradientStop Color="#0D9488" Offset="1"/></LinearGradientBrush></Button.Background>
+                        </Button>
+                        <Button Width="42" Height="32" Margin="0,0,8,8" Cursor="Hand" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" Tag="#C2410C" Click="BtnPickBgColor_Click" ToolTip="Gün Batımı">
+                            <Button.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#C2410C" Offset="0"/><GradientStop Color="#DB2777" Offset="1"/></LinearGradientBrush></Button.Background>
+                        </Button>
+                        <Button Width="42" Height="32" Margin="0,0,8,8" Cursor="Hand" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" Tag="#6D28D9" Click="BtnPickBgColor_Click" ToolTip="Gece Moru">
+                            <Button.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#6D28D9" Offset="0"/><GradientStop Color="#1E1B4B" Offset="1"/></LinearGradientBrush></Button.Background>
+                        </Button>
+                        <Button Width="42" Height="32" Margin="0,0,8,8" Cursor="Hand" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" Tag="#BE123C" Click="BtnPickBgColor_Click" ToolTip="Yakut Kırmızısı">
+                            <Button.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#BE123C" Offset="0"/><GradientStop Color="#7C2D12" Offset="1"/></LinearGradientBrush></Button.Background>
+                        </Button>
+                        <Button Width="42" Height="32" Margin="0,0,8,8" Cursor="Hand" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" Tag="#B45309" Click="BtnPickBgColor_Click" ToolTip="Altın Kehribar">
+                            <Button.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#B45309" Offset="0"/><GradientStop Color="#78350F" Offset="1"/></LinearGradientBrush></Button.Background>
+                        </Button>
+                        <Button Width="42" Height="32" Margin="0,0,8,8" Cursor="Hand" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" Tag="#1E293B" Click="BtnPickBgColor_Click" ToolTip="Gece Kurşunu">
+                            <Button.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#1E293B" Offset="0"/><GradientStop Color="#0F172A" Offset="1"/></LinearGradientBrush></Button.Background>
+                        </Button>
+                    </WrapPanel>
+
+                    <DockPanel Margin="0,0,0,12">
+                        <Button DockPanel.Dock="Right" Content="Rengi Uygula" Padding="12,6" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" FontWeight="SemiBold" Cursor="Hand" Click="BtnApplyCustomBgColor_Click"/>
+                        <TextBox x:Name="WallpaperHexBox" Tag="#0F766E veya #1E3A8A..." Padding="8,6" Margin="0,0,8,0" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}"/>
+                    </DockPanel>
+
+                    <TextBlock x:Name="WallpaperStatusText" Text="" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- SİTEYE ÖZEL KALICI NOT MODALI -->
+        <Grid x:Name="SiteNoteModalOverlay" Grid.RowSpan="5" Background="#AA000000" Visibility="Collapsed">
+            <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="12" Width="430" Padding="18" VerticalAlignment="Center" HorizontalAlignment="Center">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconToolButton}" Content="✕" Click="BtnCloseSiteNoteModal_Click"/>
+                        <TextBlock x:Name="SiteNoteModalTitle" Text="📝 Site Notu" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock Text="Bu siteye her girişinizde adres çubuğunda görünür:" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+                    <TextBox x:Name="SiteNoteTextBox" AcceptsReturn="True" TextWrapping="Wrap" Height="130" VerticalScrollBarVisibility="Auto" Padding="10,8" FontSize="13" Background="{DynamicResource AppBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" Tag="Bu siteyle ilgili not, hesap bilgisi veya hatırlatma yazın..." Margin="0,0,0,14"/>
+                    <UniformGrid Columns="2">
+                        <Button Content="🗑️ Notu Sil" Margin="0,0,6,0" Padding="10,8" Background="{DynamicResource SurfaceBgBrush}" Foreground="#F87171" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand" Click="BtnDeleteSiteNote_Click"/>
+                        <Button Content="✓ Kaydet" Margin="6,0,0,0" Padding="10,8" Background="{DynamicResource AccentBrush}" Foreground="White" BorderThickness="0" FontWeight="SemiBold" Cursor="Hand" Click="BtnSaveSiteNote_Click"/>
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- HIZLI LİNK ÖNİZLEME MODALI (Alt+Tık veya Sağ Tık Önizle) -->
+        <Grid x:Name="LinkPreviewModalOverlay" Grid.RowSpan="5" Background="#BB000000" Visibility="Collapsed">
+            <Border Background="{DynamicResource BarBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="14" Margin="44" Padding="0">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,0,0,1" CornerRadius="14,14,0,0" Padding="14,9">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Style="{StaticResource PillActionButton}" Content="↗ Yeni Sekmede Aç" FontSize="12" Padding="10,5" Margin="0,0,6,0" Click="BtnOpenPreviewInTab_Click"/>
+                                <Button Style="{StaticResource IconToolButton}" Content="✕" FontSize="13" Padding="8,4" ToolTip="Önizlemeyi Kapat (Esc)" Click="BtnCloseLinkPreview_Click"/>
+                            </StackPanel>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock x:Name="LinkPreviewTitleText" Text="👁️ Bağlantı Önizleme" FontSize="13.5" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="LinkPreviewUrlText" Text="" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <wv2:WebView2 x:Name="LinkPreviewWebView" Margin="1"/>
                 </DockPanel>
             </Border>
         </Grid>

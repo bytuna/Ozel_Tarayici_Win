@@ -19,13 +19,14 @@
 
 ### Gizlilik, Güvenlik & Şifre Kasası
 * **Gerçek Gizli Mod (`InPrivate`):** Mor/antrasit özel tema, bağımsız sekme şeridi, `IsInPrivateModeEnabled` motoru ve kapanışta geçici klasör temizliği.
-* **Reklam, İzleme & Site Kalkanı:** Reklam/tracker ağ engelleme + kozmetik sayfa filtresi, Edge yerleşik izleme koruması, adres çubuğunda site bazlı **🛡️ Kalkan / 🔓 Uyumluluk Modu** ve tek tıkla **Varsayılan Tarayıcıda Aç** desteği.
+* **Reklam, İzleme & Site Kalkanı:** `uBlock`/EasyList + Türkçe filtreli reklam/tracker engelleme, otomatik **Çerez Onay Kutusu** kapatıcı, adres çubuğunda engellenen istek sayacı (`🛡️`), Edge yerleşik izleme koruması, site bazlı **🛡️ Kalkan / 🔓 Uyumluluk Modu** ve **Sekme Başına / Genel Ses Susturma**.
 * **🔐 Şifre Kasası:** Sayfa formlarından otomatik şifre yakalama, tek tıkla doldurma, şifre görüntüleme/düzenleme, 16 haneli güçlü şifre üretici ve **Windows DPAPI** yerel şifreleme.
 * **Üst Düzey Şifre Aktarımı:** **PBKDF2 + AES-256-GCM** ana parolalı şifreli yedek (`.ozelpwd`), Chrome/Edge uyumlu `.csv` ve `.json` içe/dışa aktarma.
 
 ### Ana Sayfa Dashboard, Yapay Zeka & Araçlar
-* **Canlı Gösterge Paneli:** LED dijital saat, `open-meteo` canlı hava durumu (il/ilçe seçimi + otomatik konum), Diyanet uyumlu (`aladhan.com`) ezan vakitleri, geri sayım ve vakit girdiğinde sesli bildirim.
-* **Verimlilik Araçları:** Hızlı yer imleri, tarih/saat seçicili **Zamanlı Hatırlatıcılar** (sağ altta sesli *Ertele / Tamam* popup'ı) ve renk seçilebilen, düzenlenebilen, 3D sürükle-bırak **Yapışkan Notlar**.
+* **Canlı Gösterge Paneli:** LED dijital saat, `open-meteo` canlı hava durumu (il/ilçe seçimi + otomatik konum), Diyanet uyumlu (`aladhan.com`) ezan vakitleri (içinde bulunulan aktif vakit vurgusu, geri sayım ve vakit girdiğinde sesli bildirim).
+* **Modüler Sürükle-Bırak Ana Sayfa & Duvar Kağıdı:** Sağ tıkla düzenlenebilen/sıralanabilen tam genişlikli modüler ana sayfa, günlük/dinamik/özel duvar kağıdı, özelleştirilebilir vurgu rengi, **Döviz/Altın/Borsa şeridi**, **RSS haber akışı** ve alt **Developer: ByTuna** sürüm şeridi.
+* **Verimlilik & Geliştirici Araçları:** Hızlı yer imleri, **Zamanlı Hatırlatıcılar**, zengin metin/checklist/pin/arama destekli **Yapışkan Notlar**, **Pano Geçmişi & Karalama Defteri**, **Siteye Özel Zoom / Kalıcı Not**, **Alt+Tık Link Önizleme** ve **Entegre Çok Sekmeli Terminal** (`PowerShell`, `PowerShell 7`, `CMD`, `Git Bash`, `WSL` — `Ctrl+\``).
 * **✨ Gemini Asistan & Özetle:** Sağda açılan gömülü Gemini paneli ve tek tıkla aktif sayfayı özetleme.
 * **🌐 Sağ Tık Çeviri & Araçlar:** Seçili metni anında Türkçeye/İngilizceye çevirme, Google'da arama, Gemini'ye sorma, sayfa QR kodu üretme (`QRCoder`), bölgesel ekran kırpma, **`📄 Sayfayı PDF Olarak Kaydet`** (vektörel PDF), **`Ctrl+Shift+R` / `Ctrl+F5`** önbelleksiz yenileme ve `Ctrl+P` yazdırma.
 * **ℹ️ Sürüm Bilgisi & Hata Logları:** Ayarlar çekmecesinin en altında güncel uygulama/WebView2 sürümü, günlük dönen hata kayıtları (`%LocalAppData%\OzelTarayici\Logs\`) ve uygulama içi **Log Görüntüleyici** (C# / WebView2 / indirme / sayfa içi JS hataları).
@@ -57,8 +58,8 @@ dotnet publish OzelTarayici.csproj -c Release -r win-x64 --self-contained true -
 powershell -ExecutionPolicy Bypass -File .\OzelTarayici_Kurulum.ps1
 ```
 
-> **Diğer PC İçin Önemli Kullanım Notları (`v1.0.16`):**
+> **Diğer PC İçin Önemli Kullanım Notları (`v1.0.18`):**
 > * `dotnet` komutu sistem `PATH`'inde tanımlı değilse 2. satırda `dotnet` yerine `%USERPROFILE%\.dotnet\dotnet.exe` kullanın.
 > * **Oturum Atma / Giriş Döngüsü Yaşamamak İçin:** Ayarlar → *Gizlilik Kalkanı* altındaki **"Her Sayfada Site Çerezlerini Sil (Oturumları Kapatır)"** seçeneğinin **kapalı** olduğundan emin olun (aksi halde JLCPCB vb. sitelerde her sayfa yüklenişinde oturum çerezi silinir).
-> * **Sürüm & Hata Takibi:** Güncellemenin doğru yüklendiğini **Ayarlar** çekmecesinin en altındaki sürüm rozetinden (`v1.0.16`) doğrulayabilir, sorun yaşarsanız **📋 Logları Gör** veya **📂 Log Klasörü** üzerinden kayıtları inceleyebilirsiniz.
+> * **Sürüm & Hata Takibi:** Güncellemenin doğru yüklendiğini ana sayfa altındaki veya **Ayarlar** çekmecesindeki sürüm rozetinden (`v1.0.18`) doğrulayabilir, sorun yaşarsanız **📋 Logları Gör** veya **📂 Log Klasörü** üzerinden kayıtları inceleyebilirsiniz.
 > * **Google Senkronizasyonu:** İlk açılışta **Ayarlar → Google Senkronizasyonu → ⚙️ → Client Secret** alanına istemci sırrını girip Google hesabınızla giriş yapmanız yeterlidir.

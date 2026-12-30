@@ -7,6 +7,7 @@ public sealed class WebViewPrivacyController
 {
     private readonly CoreWebView2 _core;
     private readonly Func<bool> _isAdBlockEnabled;
+    private readonly Func<bool> _isCookieBannerBlockerEnabled;
     private readonly Func<bool> _isBlockAllCookies;
     private readonly Func<bool> _isTrackingPreventionEnabled;
     private readonly Func<string, bool> _isCompatibleUrl;
@@ -16,11 +17,15 @@ public sealed class WebViewPrivacyController
     private string? _shortcutScriptId;
     private string? _passwordScriptId;
     private string? _cosmeticAdBlockScriptId;
+    private string? _cookieBannerScriptId;
     private volatile string _currentNavigationUrl = string.Empty;
+
+    internal string CurrentNavigationUrl => _currentNavigationUrl;
 
     internal WebViewPrivacyController(
         CoreWebView2 core,
         Func<bool> isAdBlockEnabled,
+        Func<bool> isCookieBannerBlockerEnabled,
         Func<bool> isBlockAllCookies,
         Func<bool> isTrackingPreventionEnabled,
         Func<string, bool> isCompatibleUrl,
@@ -28,6 +33,7 @@ public sealed class WebViewPrivacyController
     {
         _core = core;
         _isAdBlockEnabled = isAdBlockEnabled;
+        _isCookieBannerBlockerEnabled = isCookieBannerBlockerEnabled;
         _isBlockAllCookies = isBlockAllCookies;
         _isTrackingPreventionEnabled = isTrackingPreventionEnabled;
         _isCompatibleUrl = isCompatibleUrl;
@@ -77,6 +83,7 @@ public sealed class WebViewPrivacyController
                 RemoveScriptIfPresent(ref _shortcutScriptId);
                 RemoveScriptIfPresent(ref _passwordScriptId);
                 RemoveScriptIfPresent(ref _cosmeticAdBlockScriptId);
+                RemoveScriptIfPresent(ref _cookieBannerScriptId);
             }
         }
         catch
@@ -105,58 +112,17 @@ public sealed class WebViewPrivacyController
                 RemoveScriptIfPresent(ref _shortcutScriptId);
                 RemoveScriptIfPresent(ref _passwordScriptId);
                 RemoveScriptIfPresent(ref _cosmeticAdBlockScriptId);
+                RemoveScriptIfPresent(ref _cookieBannerScriptId);
                 return;
             }
 
-            if (_shortcutScriptId is null)
-            {
-                var id = await _core.AddScriptToExecuteOnDocumentCreatedAsync(
-                    WebViewPrivacyService.KeyboardShortcutScript);
-                if (_isCompatibleUrl(_currentNavigationUrl))
-                {
-                    RemoveScriptIdSafe(id);
-                    return;
-                }
-                _shortcutScriptId = id;
-            }
-
-            if (!_isIncognito)
-            {
-                if (_passwordScriptId is null)
-                {
-                    var id = await _core.AddScriptToExecuteOnDocumentCreatedAsync(
-                        WebViewPrivacyService.PasswordCaptureScript);
-                    if (_isCompatibleUrl(_currentNavigationUrl))
-                    {
-                        RemoveScriptIdSafe(id);
-                        return;
-                    }
-                    _passwordScriptId = id;
-                }
-            }
-            else
-            {
-                RemoveScriptIfPresent(ref _passwordScriptId);
-            }
-
-            if (_isAdBlockEnabled())
-            {
-                if (_cosmeticAdBlockScriptId is null)
-                {
-                    var id = await _core.AddScriptToExecuteOnDocumentCreatedAsync(
-                        WebViewPrivacyService.CosmeticAdBlockScript);
-                    if (_isCompatibleUrl(_currentNavigationUrl))
-                    {
-                        RemoveScriptIdSafe(id);
-                        return;
-                    }
-                    _cosmeticAdBlockScriptId = id;
-                }
-            }
-            else
-            {
-                RemoveScriptIfPresent(ref _cosmeticAdBlockScriptId);
-            }
+            if (!await SyncConditionalScriptAsync(true, WebViewPrivacyService.KeyboardShortcutScript, v => _shortcutScriptId = v, () => _shortcutScriptId, () => RemoveScriptIfPresent(ref _shortcutScriptId)))
+                return;
+            if (!await SyncConditionalScriptAsync(!_isIncognito, WebViewPrivacyService.PasswordCaptureScript, v => _passwordScriptId = v, () => _passwordScriptId, () => RemoveScriptIfPresent(ref _passwordScriptId)))
+                return;
+            if (!await SyncConditionalScriptAsync(_isAdBlockEnabled(), WebViewPrivacyService.CosmeticAdBlockScript, v => _cosmeticAdBlockScriptId = v, () => _cosmeticAdBlockScriptId, () => RemoveScriptIfPresent(ref _cosmeticAdBlockScriptId)))
+                return;
+            await SyncConditionalScriptAsync(_isCookieBannerBlockerEnabled(), WebViewPrivacyService.CookieBannerBlockerScript, v => _cookieBannerScriptId = v, () => _cookieBannerScriptId, () => RemoveScriptIfPresent(ref _cookieBannerScriptId));
         }
         catch
         {
@@ -166,6 +132,30 @@ public sealed class WebViewPrivacyController
         {
             _syncLock.Release();
         }
+    }
+
+    private async Task<bool> SyncConditionalScriptAsync(
+        bool shouldEnable,
+        string script,
+        Action<string> setId,
+        Func<string?> getId,
+        Action removeIfPresent)
+    {
+        if (!shouldEnable)
+        {
+            removeIfPresent();
+            return true;
+        }
+        if (getId() is not null) return true;
+
+        var id = await _core.AddScriptToExecuteOnDocumentCreatedAsync(script);
+        if (_isCompatibleUrl(_currentNavigationUrl))
+        {
+            RemoveScriptIdSafe(id);
+            return false;
+        }
+        setId(id);
+        return true;
     }
 
     private void RemoveScriptIfPresent(ref string? scriptId)
@@ -190,59 +180,6 @@ public sealed class WebViewPrivacyController
 
 public static class WebViewPrivacyService
 {
-    private static readonly string[] BlockedDomains =
-    [
-        "doubleclick.net",
-        "googlesyndication.com",
-        "googleadservices.com",
-        "adservice.google.",
-        "google-analytics.com",
-        "googletagmanager.com",
-        "adnxs.com",
-        "advertising.com",
-        "criteo.com",
-        "criteo.net",
-        "amazon-adsystem.com",
-        "taboola.com",
-        "outbrain.com",
-        "mgid.com",
-        "popads.net",
-        "popcash.net",
-        "propellerads.com",
-        "bidswitch.net",
-        "pubmatic.com",
-        "rubiconproject.com",
-        "openx.net",
-        "adform.net",
-        "casalemedia.com",
-        "smartadserver.com",
-        "moatads.com",
-        "adsafeprotected.com",
-        "scorecardresearch.com",
-        "quantserve.com",
-        "hotjar.com",
-        "clarity.ms",
-        "connect.facebook.net",
-        "an.yandex.ru",
-        "yandex.ru/ads",
-        "ads-twitter.com",
-        "ads.yahoo.com"
-    ];
-
-    private static readonly string[] AllowlistPaths =
-    [
-        "www.google.com/recaptcha"
-    ];
-
-    private static readonly string[] AllowlistHosts =
-    [
-        "accounts.google.com",
-        "gstatic.com",
-        "challenges.cloudflare.com",
-        "hcaptcha.com",
-        "recaptcha.net"
-    ];
-
     public const string ChromeIdentityScript = """
         (() => {
           try {
@@ -339,6 +276,21 @@ public static class WebViewPrivacyService
               window.chrome?.webview?.postMessage(e.button === 3 ? '__mouse_back' : '__mouse_forward');
             }, true);
 
+            window.addEventListener('click', (e) => {
+              if (e.altKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+                const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+                if (a && a.href && /^https?:\/\//i.test(a.href)) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  window.chrome?.webview?.postMessage(JSON.stringify({
+                    type: '__link_preview',
+                    url: a.href,
+                    title: (a.innerText || '').trim().slice(0, 80)
+                  }));
+                }
+              }
+            }, true);
+
             const seenErrors = new Set();
             const reportPageErr = (kind, msg, src) => {
               try {
@@ -405,19 +357,161 @@ public static class WebViewPrivacyService
     public const string CosmeticAdBlockScript = """
         (() => {
           try {
-            if (window.__ozelCosmeticAdBlock) return;
-            window.__ozelCosmeticAdBlock = true;
-            const style = document.createElement('style');
-            style.textContent = `
-              ins.adsbygoogle, .adsbygoogle, [data-ad-slot], [data-ad-client],
+            const STYLE_ID = '__ozel_cosmetic_adblock';
+            const CSS = `
+              ins.adsbygoogle, .adsbygoogle, ins.adm-ads-area, .adm-ads-area,
+              [data-ad-slot], [data-ad-client], [data-ad-wrapper],
               iframe[src*="doubleclick.net"], iframe[src*="googlesyndication.com"],
-              iframe[id^="google_ads_iframe"], div[id^="div-gpt-ad"] {
+              iframe[src*="adnxs.com"], iframe[src*="criteo."],
+              iframe[src*="taboola."], iframe[src*="outbrain."], iframe[src*="mgid."],
+              iframe[src*="membrana."], iframe[src*="pigeoon."], iframe[src*="adsby.io"],
+              iframe[src*="yandex."], iframe[id^="google_ads_iframe"], iframe[name^="google_ads_iframe"],
+              div[id^="div-gpt-ad"], div[id^="google_ads_"],
+              #taboola-below-article-thumbnails, [id^="taboola-"], .trc_rbox_outer,
+              .OUTBRAIN, [id^="mgid-"], [id^="Composite"],
+              #head_box:has(div[id^="div-gpt-ad"]),
+              #ana_masthead_970x250, #ana_masthead_320x100, #masthead2AdWrapper,
+              div[id^="native_masthead_"], div[id^="300x250_Kutu"],
+              .ad-left-160, .ad-right-160,
+              #sticky-ad-container, #sticky-ad-container-mobile, #sticky-ad-container-desktop,
+              #video-ad-container-desktop, #tb-inpage-general, #tb-inpage-general-desktop,
+              #reklamGoster, #mynativeplatform_reklam, #pageskin_div, #ps_ust,
+              .bx-reklam, .reklam-alan, .reklamAlani, .reklam_alani, .banner-reklam,
+              div[style]:has(> div[id^="div-gpt-ad-"]),
+              div:has(> ins.adsbygoogle:only-child),
+              div:has(> ins.adm-ads-area:only-child),
+              .news-item:has(img[src*="/reklam/"]) {
                 display: none !important;
                 height: 0 !important;
                 min-height: 0 !important;
+                max-height: 0 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow: hidden !important;
+                visibility: hidden !important;
               }
             `;
-            (document.head || document.documentElement).appendChild(style);
+
+            const ensureStyle = () => {
+              const target = document.head || document.documentElement;
+              if (!target || document.getElementById(STYLE_ID)) return;
+              const style = document.createElement('style');
+              style.id = STYLE_ID;
+              style.textContent = CSS;
+              target.appendChild(style);
+            };
+
+            ensureStyle();
+
+            if (!window.__ozelCosmeticAdBlock) {
+              window.__ozelCosmeticAdBlock = true;
+              document.addEventListener('DOMContentLoaded', ensureStyle, { once: true });
+            }
+          } catch {}
+        })();
+        """;
+
+    public const string CookieBannerBlockerScript = """
+        (() => {
+          try {
+            const STYLE_ID = '__ozel_cookie_banner_blocker';
+            const CSS = `
+              #onetrust-banner-sdk, #onetrust-consent-sdk, .onetrust-pc-dark-filter,
+              #CybotCookiebotDialog, #CybotCookiebotDialogBodyUnderlay,
+              #didomi-host, #didomi-popup, .didomi-popup-container,
+              #qc-cmp2-container, .qc-cmp2-container,
+              #truste-consent-track, .truste_overlay, .truste_box_overlay,
+              #usercentrics-root, [data-testid="uc-app-container"],
+              #cmplz-cookiebanner-container, #cky-consent-container, .cky-consent-container,
+              .osano-cm-window, #BorlabsCookieBox, .klaro .cookie-modal, .klaro .cookie-notice,
+              #iubenda-cs-banner, .cc-window.cc-banner, .cookie-notice-container,
+              div[id*="cookie-banner" i], div[id*="cookieBanner" i],
+              div[id*="cookie-consent" i], div[id*="cookieConsent" i],
+              div[class*="cookie-banner" i], div[class*="cookie-consent" i],
+              div[class*="cerez-banner" i], div[id*="cerez-banner" i],
+              div[class*="cerez-politikasi" i] {
+                display: none !important;
+                visibility: hidden !important;
+                opacity: 0 !important;
+                pointer-events: none !important;
+                height: 0 !important;
+              }
+            `;
+
+            const ensureCookieCss = () => {
+              const target = document.head || document.documentElement;
+              if (!target || document.getElementById(STYLE_ID)) return;
+              const style = document.createElement('style');
+              style.id = STYLE_ID;
+              style.textContent = CSS;
+              target.appendChild(style);
+            };
+
+            const REJECT_SELECTORS = [
+              '#onetrust-reject-all-handler',
+              '#CybotCookiebotDialogBodyButtonDecline',
+              '#didomi-notice-disagree-button',
+              '.qc-cmp2-summary-buttons button[mode="secondary"]',
+              '[data-testid="uc-deny-all-button"]',
+              '.cky-btn-reject',
+              '.cmplz-deny'
+            ];
+
+            const dismissCookieBanners = () => {
+              ensureCookieCss();
+              for (const sel of REJECT_SELECTORS) {
+                const btn = document.querySelector(sel);
+                if (btn && typeof btn.click === 'function' && !btn.dataset.ozelClicked) {
+                  btn.dataset.ozelClicked = '1';
+                  try { btn.click(); } catch {}
+                }
+              }
+
+              if (!document.body) return;
+              const fixedEls = document.querySelectorAll('div, section, aside, footer');
+              for (let i = 0; i < fixedEls.length && i < 250; i++) {
+                const el = fixedEls[i];
+                if (el.dataset.ozelCookieChecked) continue;
+                const style = getComputedStyle(el);
+                if (style.position !== 'fixed' && style.position !== 'sticky') continue;
+                const rect = el.getBoundingClientRect();
+                if (rect.height <= 0 || rect.height > window.innerHeight * 0.65) continue;
+                const txt = (el.innerText || '').toLowerCase();
+                if (txt.length > 900) continue;
+                if ((txt.includes('çerez') || txt.includes('cookie')) &&
+                    (txt.includes('kabul') || txt.includes('onay') || txt.includes('accept') || txt.includes('consent') || txt.includes('ayar'))) {
+                  el.dataset.ozelCookieChecked = '1';
+                  const buttons = el.querySelectorAll('button, a[role="button"]');
+                  for (const b of buttons) {
+                    const bt = (b.innerText || '').toLowerCase();
+                    if (bt.includes('reddet') || bt.includes('kabul etme') || bt.includes('zorunlu') ||
+                        bt.includes('reject') || bt.includes('decline') || bt.includes('necessary')) {
+                      try { b.click(); } catch {}
+                      break;
+                    }
+                  }
+                  el.style.setProperty('display', 'none', 'important');
+                }
+              }
+
+              if (document.documentElement.style.overflow === 'hidden') {
+                document.documentElement.style.overflow = '';
+              }
+              if (document.body.style.overflow === 'hidden' &&
+                  document.querySelector('#onetrust-banner-sdk, #CybotCookiebotDialog, #didomi-host, #qc-cmp2-container')) {
+                document.body.style.overflow = '';
+              }
+            };
+
+            ensureCookieCss();
+            if (!window.__ozelCookieBannerHooked) {
+              window.__ozelCookieBannerHooked = true;
+              document.addEventListener('DOMContentLoaded', dismissCookieBanners, { once: true });
+              setTimeout(dismissCookieBanners, 800);
+              setTimeout(dismissCookieBanners, 2500);
+            } else {
+              dismissCookieBanners();
+            }
           } catch {}
         })();
         """;
@@ -524,11 +618,15 @@ public static class WebViewPrivacyService
         Func<bool> isTrackingPreventionEnabled,
         Func<string, bool> isCompatibleUrl,
         bool isIncognito = false,
-        string? initialUrl = null)
+        string? initialUrl = null,
+        Func<bool>? isCookieBannerBlockerEnabled = null,
+        Action<string>? onRequestBlocked = null)
     {
+        var cookieBannerCheck = isCookieBannerBlockerEnabled ?? (() => true);
         var controller = new WebViewPrivacyController(
             core,
             isAdBlockEnabled,
+            cookieBannerCheck,
             isBlockAllCookies,
             isTrackingPreventionEnabled,
             isCompatibleUrl,
@@ -541,16 +639,14 @@ public static class WebViewPrivacyService
             controller.HandleNavigationStarting(args.Uri);
         };
 
-        // Yalnızca bilinen reklam/tracker domainleri filtrelenir; normal sitelerin
-        // belge, oturum/SSO yönlendirme, görsel, CORS ve Fetch/XHR trafiğine hiç dokunulmaz.
-        foreach (var blocked in BlockedDomains)
+        // Tüm HTTP/HTTPS alt kaynak istekleri UBlockFilterEngine kurallarıyla denetlenir;
+        // üst düzey belge gezintisi ve uyumluluk modundaki siteler engellenmez.
+        try
         {
-            try
-            {
-                core.AddWebResourceRequestedFilter($"*://*{blocked}*", CoreWebView2WebResourceContext.All);
-            }
-            catch { }
+            core.AddWebResourceRequestedFilter("http://*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("https://*", CoreWebView2WebResourceContext.All);
         }
+        catch { }
 
         core.WebResourceRequested += (_, args) =>
         {
@@ -560,10 +656,24 @@ public static class WebViewPrivacyService
             var url = args.Request.Uri ?? string.Empty;
             if (isCompatibleUrl(url)) return;
 
-            if (ShouldBlockUrl(url))
+            if (args.ResourceContext == CoreWebView2WebResourceContext.Document &&
+                string.Equals(url, controller.CurrentNavigationUrl, StringComparison.OrdinalIgnoreCase))
             {
+                return;
+            }
+
+            if (ShouldBlockUrl(url, controller.CurrentNavigationUrl, args.ResourceContext != CoreWebView2WebResourceContext.Document))
+            {
+                var contentType = args.ResourceContext switch
+                {
+                    CoreWebView2WebResourceContext.Script => "application/javascript; charset=utf-8",
+                    CoreWebView2WebResourceContext.Stylesheet => "text/css; charset=utf-8",
+                    CoreWebView2WebResourceContext.Document => "text/html; charset=utf-8",
+                    _ => "text/plain"
+                };
                 args.Response = core.Environment.CreateWebResourceResponse(
-                    Stream.Null, 403, "Forbidden", "Content-Type: text/plain");
+                    Stream.Null, 200, "OK", $"Content-Type: {contentType}");
+                onRequestBlocked?.Invoke(url);
             }
         };
 
@@ -575,6 +685,10 @@ public static class WebViewPrivacyService
             if (isAdBlockEnabled() && !isCompatible)
             {
                 try { await core.ExecuteScriptAsync(CosmeticAdBlockScript); } catch { }
+            }
+            if (cookieBannerCheck() && !isCompatible)
+            {
+                try { await core.ExecuteScriptAsync(CookieBannerBlockerScript); } catch { }
             }
 
             if (!isBlockAllCookies() || isCompatible) return;
@@ -676,5 +790,6 @@ public static class WebViewPrivacyService
                host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool ShouldBlockUrl(string url) => UBlockFilterEngine.ShouldBlockUrl(url);
+    private static bool ShouldBlockUrl(string url, string? pageUrl = null, bool allowPathHeuristics = true) =>
+        UBlockFilterEngine.ShouldBlockUrl(url, pageUrl, allowPathHeuristics);
 }
