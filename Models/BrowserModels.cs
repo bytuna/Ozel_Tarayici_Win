@@ -379,13 +379,15 @@ public sealed class StickyNoteRun
     public bool IsItalic { get; set; }
     public bool IsUnderline { get; set; }
     public bool IsHighlight { get; set; }
+    public bool IsCode { get; set; }
 
-    public bool HasFormatting => IsBold || IsItalic || IsUnderline || IsHighlight;
+    public bool HasFormatting => IsBold || IsItalic || IsUnderline || IsHighlight || IsCode;
     public bool SameStyleAs(StickyNoteRun other) =>
         IsBold == other.IsBold &&
         IsItalic == other.IsItalic &&
         IsUnderline == other.IsUnderline &&
-        IsHighlight == other.IsHighlight;
+        IsHighlight == other.IsHighlight &&
+        IsCode == other.IsCode;
 
     public StickyNoteRun CloneWithText(string text) => new()
     {
@@ -393,7 +395,8 @@ public sealed class StickyNoteRun
         IsBold = IsBold,
         IsItalic = IsItalic,
         IsUnderline = IsUnderline,
-        IsHighlight = IsHighlight
+        IsHighlight = IsHighlight,
+        IsCode = IsCode
     };
 }
 
@@ -403,6 +406,7 @@ public sealed class StickyNoteItem : INotifyPropertyChanged
     private List<StickyNoteRun>? _runs;
     private string _colorHex = "#FEF08A";
     private bool _isPinned;
+    private double _cardWidth = 290;
     private DateTime? _reminderDueTime;
     private bool _isReminderCompleted;
     private bool _isReminderTriggered;
@@ -432,6 +436,24 @@ public sealed class StickyNoteItem : INotifyPropertyChanged
         get => _isPinned;
         set { _isPinned = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPinned))); }
     }
+
+    public double CardWidth
+    {
+        get => _cardWidth >= 260 ? _cardWidth : 290;
+        set
+        {
+            var clamped = Math.Clamp(double.IsNaN(value) || value <= 0 ? 290 : Math.Round(value), 260, 780);
+            if (Math.Abs(_cardWidth - clamped) > 0.1)
+            {
+                _cardWidth = clamped;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CardWidth)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsWideCard)));
+            }
+        }
+    }
+
+    [JsonIgnore]
+    public bool IsWideCard => CardWidth > 320;
 
     public string ColorHex
     {

@@ -1652,7 +1652,7 @@
                                                 <FlowDocument PagePadding="0"/>
                                             </RichTextBox>
                                             <TextBlock x:Name="NoteInputPlaceholder"
-                                                       Text="Yeni bir not yazın... (Kalın: Ctrl+B • İtalik: Ctrl+I • Altı çizili: Ctrl+U • Liste: ☑)"
+                                                       Text="Yeni bir not yazın... (Kalın: Ctrl+B • İtalik: Ctrl+I • Kod: Ctrl+Shift+C veya `kod` / ```kod``` • Liste: ☑)"
                                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                                        Opacity="0.5"
                                                        FontSize="13.5"
@@ -1681,6 +1681,9 @@
                                                     <ToggleButton x:Name="BtnNewNoteHighlight" Style="{StaticResource NoteFormatToggleButton}" ToolTip="Metin Vurgusu (Ctrl+Shift+H)" Margin="0,0,5,0" Padding="9,5" Click="BtnNewNoteHighlight_Click">
                                                         <TextBlock Text="🖍 Vurgu" FontSize="12" FontWeight="SemiBold"/>
                                                     </ToggleButton>
+                                                    <ToggleButton x:Name="BtnNewNoteCode" Style="{StaticResource NoteFormatToggleButton}" ToolTip="Kod Satırı / Kod Bloğu (Ctrl+Shift+C veya `kod`)" Margin="0,0,5,0" Padding="9,5" Click="BtnNewNoteCode_Click">
+                                                        <TextBlock Text="&lt;/&gt; Kod" FontSize="12" FontWeight="SemiBold" FontFamily="Consolas"/>
+                                                    </ToggleButton>
                                                     <Button Style="{StaticResource PillActionButton}" Content="☑ Liste" FontSize="12" FontWeight="SemiBold" Padding="9,5" Margin="0,0,10,0" ToolTip="Kontrol Listesi Maddesi Ekle ([ ])" Click="BtnNewNoteChecklist_Click"/>
                                                     <Border Width="1" Height="18" Background="{DynamicResource BorderBrushSubtle}" Margin="0,0,10,0"/>
                                                     <CheckBox x:Name="ChkNewNoteAlarm" Content="⏰ Alarm" VerticalAlignment="Center" Margin="0,0,8,0" Checked="ChkNewNoteAlarm_Changed" Unchecked="ChkNewNoteAlarm_Changed"/>
@@ -1704,7 +1707,7 @@
                                         <DataTemplate>
                                             <Grid Margin="0,8,18,18" VerticalAlignment="Top">
                                                 <Border x:Name="NoteCard"
-                                                        Width="290" MinHeight="155" MaxHeight="265" VerticalAlignment="Top"
+                                                        Width="{Binding CardWidth}" MinWidth="260" MaxWidth="780" MinHeight="155" MaxHeight="300" VerticalAlignment="Top"
                                                         CornerRadius="4,4,16,4" Padding="16,0,16,16"
                                                         AllowDrop="True"
                                                         RenderTransformOrigin="0.5,0.5"
@@ -1787,6 +1790,20 @@
                                                                     MouseMove="StickyNote_MouseMove">
                                                                 <DockPanel>
                                                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                                        <Button Content="↔" FontSize="12" FontWeight="Bold" Padding="4,0" Margin="0,0,1,0"
+                                                                                Background="Transparent" Foreground="#333333" BorderThickness="0" Cursor="Hand"
+                                                                                ToolTip="Not Genişliğini Değiştir (290 ↔ 520) • Veya sağ kenardan sürükleyin" Click="BtnToggleNoteWidth_Click" Tag="{Binding}">
+                                                                            <Button.Style>
+                                                                                <Style TargetType="Button">
+                                                                                    <Setter Property="Opacity" Value="0.42"/>
+                                                                                    <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding IsWideCard}" Value="True">
+                                                                                            <Setter Property="Opacity" Value="1.0"/>
+                                                                                        </DataTrigger>
+                                                                                    </Style.Triggers>
+                                                                                </Style>
+                                                                            </Button.Style>
+                                                                        </Button>
                                                                         <Button Content="📌" FontSize="12" Padding="4,0" Margin="0,0,1,0"
                                                                                 Background="Transparent" Foreground="#333333" BorderThickness="0" Cursor="Hand"
                                                                                 ToolTip="Notu Üste Sabitle / Sabitlemeyi Kaldır" Click="BtnPinNote_Click" Tag="{Binding}">
@@ -1843,7 +1860,7 @@
                                                                 </DockPanel>
                                                             </Border>
                                                             <RichTextBox Style="{StaticResource NoteCardRichTextBoxStyle}"
-                                                                         MaxHeight="165"
+                                                                         MaxHeight="210"
                                                                          Loaded="StickyNoteRichBox_Loaded"
                                                                          DataContextChanged="StickyNoteRichBox_DataContextChanged"
                                                                          PreviewMouseWheel="StickyNoteRichBox_PreviewMouseWheel">
@@ -1851,6 +1868,8 @@
                                                                     <ContextMenu>
                                                                         <MenuItem Header="📋 Seçili Metni Kopyala" Command="ApplicationCommands.Copy"/>
                                                                         <MenuItem Header="📄 Tüm Notu Kopyala" Click="BtnCopyFullNote_Click" Tag="{Binding}"/>
+                                                                        <Separator/>
+                                                                        <MenuItem Header="↔ Varsayılan Genişliğe Döndür (290px)" Click="BtnResetNoteWidth_Click" Tag="{Binding}"/>
                                                                     </ContextMenu>
                                                                 </RichTextBox.ContextMenu>
                                                                 <FlowDocument PagePadding="0"/>
@@ -1859,6 +1878,32 @@
 
                                                         <!-- Sağ Alt 3D Kıvrık Kağıt Köşesi -->
                                                         <Polygon Points="0,18 18,0 18,18" Fill="#28000000" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-16,-16" IsHitTestVisible="False"/>
+
+                                                        <!-- Sağ Kenar Genişlik Ayarlama Tutamacı -->
+                                                        <Thumb HorizontalAlignment="Right" VerticalAlignment="Stretch" Width="10" Margin="0,14,-16,18"
+                                                               Cursor="SizeWE" ToolTip="Sağ kenardan sürükleyerek notu genişletin/daraltın • Çift tık: Varsayılan"
+                                                               Tag="{Binding}"
+                                                               DragStarted="StickyNoteResizeThumb_DragStarted"
+                                                               DragDelta="StickyNoteResizeThumb_DragDelta"
+                                                               DragCompleted="StickyNoteResizeThumb_DragCompleted"
+                                                               MouseDoubleClick="StickyNoteResizeThumb_MouseDoubleClick">
+                                                            <Thumb.Template>
+                                                                <ControlTemplate TargetType="Thumb">
+                                                                    <Border Background="Transparent">
+                                                                        <Border x:Name="GripBar" Width="3" Height="34" CornerRadius="1.5" Background="#44000000"
+                                                                                HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,1,0" Opacity="0.25"/>
+                                                                    </Border>
+                                                                    <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                            <Setter TargetName="GripBar" Property="Opacity" Value="0.85"/>
+                                                                        </Trigger>
+                                                                        <Trigger Property="IsDragging" Value="True">
+                                                                            <Setter TargetName="GripBar" Property="Opacity" Value="1.0"/>
+                                                                        </Trigger>
+                                                                    </ControlTemplate.Triggers>
+                                                                </ControlTemplate>
+                                                            </Thumb.Template>
+                                                        </Thumb>
                                                     </Grid>
                                                 </Border>
 
@@ -2789,6 +2834,9 @@
                             </ToggleButton>
                             <ToggleButton x:Name="BtnEditNoteHighlight" Style="{StaticResource NoteFormatToggleButton}" ToolTip="Metin Vurgusu (Ctrl+Shift+H)" Margin="0,0,5,0" Padding="8,4" Click="BtnEditNoteHighlight_Click">
                                 <TextBlock Text="🖍 Vurgu" FontSize="12" FontWeight="SemiBold"/>
+                            </ToggleButton>
+                            <ToggleButton x:Name="BtnEditNoteCode" Style="{StaticResource NoteFormatToggleButton}" ToolTip="Kod Satırı / Kod Bloğu (Ctrl+Shift+C)" Margin="0,0,5,0" Padding="8,4" Click="BtnEditNoteCode_Click">
+                                <TextBlock Text="&lt;/&gt; Kod" FontSize="12" FontWeight="SemiBold" FontFamily="Consolas"/>
                             </ToggleButton>
                             <Button Style="{StaticResource PillActionButton}" Content="☑ Liste" FontSize="12" FontWeight="SemiBold" Padding="8,4" ToolTip="Kontrol Listesi Maddesi Ekle ([ ])" Click="BtnEditNoteChecklist_Click"/>
                         </StackPanel>

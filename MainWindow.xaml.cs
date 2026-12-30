@@ -106,10 +106,20 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private StickyNoteItem? _editingNoteItem;
     private StickyNoteItem? _reminderNoteItem;
     private StickyNoteItem? _dragPendingNote;
+    private double _noteResizeStartWidth;
+    private double _noteResizeStartScreenX;
     private string _noteColorFilterHex = string.Empty;
     private int _lastDynamicBgHour = -1;
     private static readonly SolidColorBrush NoteHighlightBrush = CreateFrozenBrush("#77F59E0B");
+    private static readonly SolidColorBrush NoteInlineCodeBgBrush = CreateFrozenBrush("#1E293B");
+    private static readonly SolidColorBrush NoteInlineCodeFgBrush = CreateFrozenBrush("#38BDF8");
+    private static readonly SolidColorBrush NoteCodeBlockBgBrush = CreateFrozenBrush("#0F172A");
+    private static readonly SolidColorBrush NoteCodeBlockHeaderBrush = CreateFrozenBrush("#1E293B");
+    private static readonly SolidColorBrush NoteCodeBlockBorderBrush = CreateFrozenBrush("#334155");
+    private static readonly SolidColorBrush NoteCodeBlockAccentBrush = CreateFrozenBrush("#38BDF8");
+    private static readonly SolidColorBrush NoteCodeBlockTextBrush = CreateFrozenBrush("#E2E8F0");
     private static readonly SolidColorBrush NoteCheckedBrush = CreateFrozenBrush("#771F2937");
+    private static readonly FontFamily NoteCodeFont = new("Consolas, Cascadia Mono, Courier New");
     private static readonly HttpClient WallpaperHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
 
     private static SolidColorBrush CreateFrozenBrush(string hex)
@@ -206,8 +216,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         NewNoteRemDatePicker.SelectedDate = DateTime.Today;
         DataObject.AddPastingHandler(NoteInputBox, NoteRichTextBox_Pasting);
         DataObject.AddPastingHandler(EditNoteTextBox, NoteRichTextBox_Pasting);
-        ClearNoteRichTextBox(NoteInputBox, NoteInputPlaceholder, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight);
-        ClearNoteRichTextBox(EditNoteTextBox, EditNotePlaceholder, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight);
+        ClearNoteRichTextBox(NoteInputBox, NoteInputPlaceholder, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight, BtnNewNoteCode);
+        ClearNoteRichTextBox(EditNoteTextBox, EditNotePlaceholder, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight, BtnEditNoteCode);
         var notesView = CollectionViewSource.GetDefaultView(_notes);
         notesView.Filter = FilterStickyNote;
         InitializeTrayIcon();
@@ -2976,7 +2986,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
         var alt = (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt;
 
-        if (HandleNoteFormatShortcut(NoteInputBox, e, ctrl, shift, alt, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight))
+        if (HandleNoteFormatShortcut(NoteInputBox, e, ctrl, shift, alt, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight, BtnNewNoteCode))
         {
             return;
         }
@@ -3005,7 +3015,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void NoteInputBox_SelectionChanged(object sender, RoutedEventArgs e)
     {
-        UpdateNoteFormatButtons(NoteInputBox, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight);
+        UpdateNoteFormatButtons(NoteInputBox, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight, BtnNewNoteCode);
     }
 
     private void NoteInputBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -3014,16 +3024,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     private void BtnNewNoteBold_Click(object sender, RoutedEventArgs e)
-        => ToggleNoteFormat(NoteInputBox, NoteFormatKind.Bold, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight);
+        => ToggleNoteFormat(NoteInputBox, NoteFormatKind.Bold, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight, BtnNewNoteCode);
 
     private void BtnNewNoteItalic_Click(object sender, RoutedEventArgs e)
-        => ToggleNoteFormat(NoteInputBox, NoteFormatKind.Italic, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight);
+        => ToggleNoteFormat(NoteInputBox, NoteFormatKind.Italic, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight, BtnNewNoteCode);
 
     private void BtnNewNoteUnderline_Click(object sender, RoutedEventArgs e)
-        => ToggleNoteFormat(NoteInputBox, NoteFormatKind.Underline, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight);
+        => ToggleNoteFormat(NoteInputBox, NoteFormatKind.Underline, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight, BtnNewNoteCode);
 
     private void BtnNewNoteHighlight_Click(object sender, RoutedEventArgs e)
-        => ToggleNoteFormat(NoteInputBox, NoteFormatKind.Highlight, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight);
+        => ToggleNoteFormat(NoteInputBox, NoteFormatKind.Highlight, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight, BtnNewNoteCode);
+
+    private void BtnNewNoteCode_Click(object sender, RoutedEventArgs e)
+        => ToggleNoteFormat(NoteInputBox, NoteFormatKind.Code, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight, BtnNewNoteCode);
 
     private void BtnNewNoteChecklist_Click(object sender, RoutedEventArgs e)
         => ToggleChecklistOnCurrentParagraph(NoteInputBox, NoteInputPlaceholder);
@@ -3097,7 +3110,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             ColorHex = color,
             ReminderDueTime = reminderDue
         });
-        ClearNoteRichTextBox(NoteInputBox, NoteInputPlaceholder, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight);
+        ClearNoteRichTextBox(NoteInputBox, NoteInputPlaceholder, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight, BtnNewNoteCode);
         ChkNewNoteAlarm.IsChecked = false;
         NewNoteRemTimeBox.Clear();
         SaveCurrentSessionState();
@@ -3161,6 +3174,58 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         RefreshStickyNotesView();
         SaveCurrentSessionState();
+    }
+
+    private void StickyNoteResizeThumb_DragStarted(object sender, System.Windows.Controls.Primitives.DragStartedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Primitives.Thumb thumb && thumb.Tag is StickyNoteItem note)
+        {
+            _noteResizeStartWidth = note.CardWidth;
+            _noteResizeStartScreenX = Mouse.GetPosition(this).X;
+        }
+    }
+
+    private void StickyNoteResizeThumb_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Primitives.Thumb thumb && thumb.Tag is StickyNoteItem note)
+        {
+            var deltaX = Mouse.GetPosition(this).X - _noteResizeStartScreenX;
+            note.CardWidth = Math.Clamp(_noteResizeStartWidth + deltaX, 260, 780);
+        }
+    }
+
+    private void StickyNoteResizeThumb_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    {
+        SaveCurrentSessionState();
+    }
+
+    private void StickyNoteResizeThumb_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Primitives.Thumb thumb && thumb.Tag is StickyNoteItem note)
+        {
+            note.CardWidth = 290;
+            SaveCurrentSessionState();
+            e.Handled = true;
+        }
+    }
+
+    private void BtnToggleNoteWidth_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is StickyNoteItem note)
+        {
+            note.CardWidth = note.IsWideCard ? 290 : 520;
+            SaveCurrentSessionState();
+        }
+    }
+
+    private void BtnResetNoteWidth_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem mi &&
+            (mi.Tag as StickyNoteItem ?? mi.DataContext as StickyNoteItem) is { } note)
+        {
+            note.CardWidth = 290;
+            SaveCurrentSessionState();
+        }
     }
 
     private void NoteSearchBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshStickyNotesView();
@@ -3292,7 +3357,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         Bold,
         Italic,
         Underline,
-        Highlight
+        Highlight,
+        Code
     }
 
     private static bool IsRichTextEmpty(RichTextBox rtb)
@@ -3321,7 +3387,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             NoteFormatKind.Underline => rtb.Selection.GetPropertyValue(Inline.TextDecorationsProperty) is TextDecorationCollection td &&
                                         td.Contains(TextDecorations.Underline[0]),
             NoteFormatKind.Highlight => rtb.Selection.GetPropertyValue(TextElement.BackgroundProperty) is SolidColorBrush sb &&
-                                        sb.Color.A > 0,
+                                        sb.Color == NoteHighlightBrush.Color,
+            NoteFormatKind.Code => (rtb.Selection.GetPropertyValue(TextElement.FontFamilyProperty) is FontFamily ff &&
+                                    ff.Source.Contains("Consolas", StringComparison.OrdinalIgnoreCase)) ||
+                                   (rtb.Selection.GetPropertyValue(TextElement.BackgroundProperty) is SolidColorBrush codeBg &&
+                                    codeBg.Color == NoteInlineCodeBgBrush.Color),
             _ => false
         };
     }
@@ -3331,12 +3401,14 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         System.Windows.Controls.Primitives.ToggleButton? boldBtn,
         System.Windows.Controls.Primitives.ToggleButton? italicBtn,
         System.Windows.Controls.Primitives.ToggleButton? underlineBtn,
-        System.Windows.Controls.Primitives.ToggleButton? highlightBtn)
+        System.Windows.Controls.Primitives.ToggleButton? highlightBtn,
+        System.Windows.Controls.Primitives.ToggleButton? codeBtn = null)
     {
         if (boldBtn is not null) boldBtn.IsChecked = IsSelectionFormatted(rtb, NoteFormatKind.Bold);
         if (italicBtn is not null) italicBtn.IsChecked = IsSelectionFormatted(rtb, NoteFormatKind.Italic);
         if (underlineBtn is not null) underlineBtn.IsChecked = IsSelectionFormatted(rtb, NoteFormatKind.Underline);
         if (highlightBtn is not null) highlightBtn.IsChecked = IsSelectionFormatted(rtb, NoteFormatKind.Highlight);
+        if (codeBtn is not null) codeBtn.IsChecked = IsSelectionFormatted(rtb, NoteFormatKind.Code);
     }
 
     private static void ToggleNoteFormat(
@@ -3345,7 +3417,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         System.Windows.Controls.Primitives.ToggleButton? boldBtn,
         System.Windows.Controls.Primitives.ToggleButton? italicBtn,
         System.Windows.Controls.Primitives.ToggleButton? underlineBtn,
-        System.Windows.Controls.Primitives.ToggleButton? highlightBtn)
+        System.Windows.Controls.Primitives.ToggleButton? highlightBtn,
+        System.Windows.Controls.Primitives.ToggleButton? codeBtn = null)
     {
         if (!rtb.IsKeyboardFocusWithin)
         {
@@ -3366,8 +3439,22 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             case NoteFormatKind.Highlight:
                 rtb.Selection.ApplyPropertyValue(TextElement.BackgroundProperty, nextState ? NoteHighlightBrush : Brushes.Transparent);
                 break;
+            case NoteFormatKind.Code:
+                if (nextState)
+                {
+                    rtb.Selection.ApplyPropertyValue(TextElement.FontFamilyProperty, NoteCodeFont);
+                    rtb.Selection.ApplyPropertyValue(TextElement.BackgroundProperty, NoteInlineCodeBgBrush);
+                    rtb.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, NoteInlineCodeFgBrush);
+                }
+                else
+                {
+                    rtb.Selection.ApplyPropertyValue(TextElement.FontFamilyProperty, rtb.FontFamily);
+                    rtb.Selection.ApplyPropertyValue(TextElement.BackgroundProperty, Brushes.Transparent);
+                    rtb.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, rtb.Foreground ?? Brushes.White);
+                }
+                break;
         }
-        UpdateNoteFormatButtons(rtb, boldBtn, italicBtn, underlineBtn, highlightBtn);
+        UpdateNoteFormatButtons(rtb, boldBtn, italicBtn, underlineBtn, highlightBtn, codeBtn);
     }
 
     private static bool HandleNoteFormatShortcut(
@@ -3379,30 +3466,37 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         System.Windows.Controls.Primitives.ToggleButton? boldBtn,
         System.Windows.Controls.Primitives.ToggleButton? italicBtn,
         System.Windows.Controls.Primitives.ToggleButton? underlineBtn,
-        System.Windows.Controls.Primitives.ToggleButton? highlightBtn)
+        System.Windows.Controls.Primitives.ToggleButton? highlightBtn,
+        System.Windows.Controls.Primitives.ToggleButton? codeBtn = null)
     {
         if (!ctrl || alt) return false;
         if (!shift && e.Key == Key.B)
         {
-            ToggleNoteFormat(rtb, NoteFormatKind.Bold, boldBtn, italicBtn, underlineBtn, highlightBtn);
+            ToggleNoteFormat(rtb, NoteFormatKind.Bold, boldBtn, italicBtn, underlineBtn, highlightBtn, codeBtn);
             e.Handled = true;
             return true;
         }
         if (!shift && e.Key == Key.I)
         {
-            ToggleNoteFormat(rtb, NoteFormatKind.Italic, boldBtn, italicBtn, underlineBtn, highlightBtn);
+            ToggleNoteFormat(rtb, NoteFormatKind.Italic, boldBtn, italicBtn, underlineBtn, highlightBtn, codeBtn);
             e.Handled = true;
             return true;
         }
         if (!shift && e.Key == Key.U)
         {
-            ToggleNoteFormat(rtb, NoteFormatKind.Underline, boldBtn, italicBtn, underlineBtn, highlightBtn);
+            ToggleNoteFormat(rtb, NoteFormatKind.Underline, boldBtn, italicBtn, underlineBtn, highlightBtn, codeBtn);
             e.Handled = true;
             return true;
         }
         if (shift && e.Key == Key.H)
         {
-            ToggleNoteFormat(rtb, NoteFormatKind.Highlight, boldBtn, italicBtn, underlineBtn, highlightBtn);
+            ToggleNoteFormat(rtb, NoteFormatKind.Highlight, boldBtn, italicBtn, underlineBtn, highlightBtn, codeBtn);
+            e.Handled = true;
+            return true;
+        }
+        if (shift && e.Key == Key.C)
+        {
+            ToggleNoteFormat(rtb, NoteFormatKind.Code, boldBtn, italicBtn, underlineBtn, highlightBtn, codeBtn);
             e.Handled = true;
             return true;
         }
@@ -3494,10 +3588,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         rtb.Document.PagePadding = new Thickness(0);
         rtb.Document.Blocks.Add(new Paragraph { Margin = new Thickness(0) });
         rtb.CaretPosition = rtb.Document.ContentStart;
+        rtb.Selection.ApplyPropertyValue(TextElement.FontFamilyProperty, rtb.FontFamily);
         rtb.Selection.ApplyPropertyValue(TextElement.FontWeightProperty, FontWeights.Normal);
         rtb.Selection.ApplyPropertyValue(TextElement.FontStyleProperty, FontStyles.Normal);
         rtb.Selection.ApplyPropertyValue(Inline.TextDecorationsProperty, null);
         rtb.Selection.ApplyPropertyValue(TextElement.BackgroundProperty, Brushes.Transparent);
+        rtb.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, rtb.Foreground ?? Brushes.White);
         foreach (var btn in formatButtons)
         {
             if (btn is not null) btn.IsChecked = false;
@@ -3515,7 +3611,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         rtb.CaretPosition = rtb.Document.ContentEnd;
         if (formatButtons.Length >= 4)
         {
-            UpdateNoteFormatButtons(rtb, formatButtons[0], formatButtons[1], formatButtons[2], formatButtons[3]);
+            UpdateNoteFormatButtons(
+                rtb,
+                formatButtons[0],
+                formatButtons[1],
+                formatButtons[2],
+                formatButtons[3],
+                formatButtons.Length > 4 ? formatButtons[4] : null);
         }
         UpdateNotePlaceholder(rtb, placeholder);
     }
@@ -3599,6 +3701,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         SaveCurrentSessionState();
     }
 
+    private static readonly Regex NoteInlineBacktickRegex = new(@"`([^`\r\n]+)`", RegexOptions.Compiled);
+
     private void BuildNoteDocument(
         FlowDocument doc,
         StickyNoteItem note,
@@ -3609,35 +3713,107 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         doc.PagePadding = new Thickness(0);
 
         var lines = SplitNoteRunsIntoLines(note);
+        if (!enableInteractiveFeatures)
+        {
+            foreach (var lineRuns in lines)
+            {
+                var p = new Paragraph { Margin = new Thickness(0) };
+                foreach (var seg in lineRuns)
+                {
+                    if (string.IsNullOrEmpty(seg.Text)) continue;
+                    var r = CreateNoteSegmentRun(
+                        seg.Text,
+                        seg.IsBold ? FontWeights.Bold : FontWeights.Normal,
+                        seg.IsItalic ? FontStyles.Italic : FontStyles.Normal,
+                        seg.IsCode,
+                        seg.IsHighlight,
+                        BuildTextDecorations(seg.IsUnderline, false),
+                        foreground: null);
+                    p.Inlines.Add(r);
+                }
+                doc.Blocks.Add(p);
+            }
+            return;
+        }
+
         for (int lineIdx = 0; lineIdx < lines.Count; lineIdx++)
         {
             var lineRuns = lines[lineIdx];
-            var p = new Paragraph { Margin = new Thickness(0) };
+            var rawLinePlain = string.Concat(lineRuns.Select(r => r.Text));
+            var trimmedLine = rawLinePlain.Trim();
+
+            // 1) Markdown fenced code block: ```lang ... ``` (çok satırlı veya tek satırlı)
+            if (trimmedLine.StartsWith("```", StringComparison.Ordinal))
+            {
+                if (trimmedLine.Length > 6 && trimmedLine.EndsWith("```", StringComparison.Ordinal))
+                {
+                    var singleCode = trimmedLine[3..^3].Trim();
+                    doc.Blocks.Add(CreateStickyNoteCodeBlock(singleCode, null));
+                    continue;
+                }
+
+                var lang = trimmedLine.Length > 3 ? trimmedLine[3..].Trim() : null;
+                var codeLines = new List<string>();
+                int closeIdx = -1;
+                for (int j = lineIdx + 1; j < lines.Count; j++)
+                {
+                    var nextPlain = string.Concat(lines[j].Select(r => r.Text));
+                    if (nextPlain.Trim().StartsWith("```", StringComparison.Ordinal))
+                    {
+                        closeIdx = j;
+                        break;
+                    }
+                    codeLines.Add(nextPlain);
+                }
+
+                if (closeIdx >= 0)
+                {
+                    doc.Blocks.Add(CreateStickyNoteCodeBlock(string.Join("\n", codeLines), lang));
+                    lineIdx = closeIdx;
+                    continue;
+                }
+            }
+
+            // 2) Araç çubuğundan bütünüyle "Kod" olarak biçimlendirilmiş satır(lar) -> Özel Kod Bloğu Kartı
+            if (IsWholeLineFormattedAsCode(lineRuns, rawLinePlain))
+            {
+                var blockLines = new List<string> { rawLinePlain };
+                while (lineIdx + 1 < lines.Count)
+                {
+                    var nextRuns = lines[lineIdx + 1];
+                    var nextPlain = string.Concat(nextRuns.Select(r => r.Text));
+                    if (!IsWholeLineFormattedAsCode(nextRuns, nextPlain)) break;
+                    blockLines.Add(nextPlain);
+                    lineIdx++;
+                }
+
+                doc.Blocks.Add(CreateStickyNoteCodeBlock(string.Join("\n", blockLines), null));
+                continue;
+            }
+
+            // 3) Standart paragraf (liste kutusu + satır içi `kod` + URL linkleri)
+            var p = new Paragraph { Margin = new Thickness(0, 1, 0, 1) };
             bool isChecklistLine = false;
             bool isChecklistChecked = false;
 
-            if (enableInteractiveFeatures)
+            if (rawLinePlain.StartsWith("[ ] ", StringComparison.Ordinal) ||
+                rawLinePlain.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase))
             {
-                var linePlain = string.Concat(lineRuns.Select(r => r.Text));
-                if (linePlain.StartsWith("[ ] ", StringComparison.Ordinal) ||
-                    linePlain.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase))
-                {
-                    isChecklistLine = true;
-                    isChecklistChecked = linePlain.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase);
-                    StripPrefixFromLineRuns(lineRuns, 4);
+                isChecklistLine = true;
+                isChecklistChecked = rawLinePlain.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase);
+                StripPrefixFromLineRuns(lineRuns, 4);
 
-                    var capturedLineIdx = lineIdx;
-                    var cb = new CheckBox
-                    {
-                        IsChecked = isChecklistChecked,
-                        Cursor = Cursors.Hand,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Margin = new Thickness(0, 0, 6, 0),
-                        ToolTip = isChecklistChecked ? "Tamamlanmadı olarak işaretle" : "Tamamlandı olarak işaretle"
-                    };
-                    cb.Click += (_, _) => ToggleStickyNoteChecklistLine(note, capturedLineIdx);
-                    p.Inlines.Add(new InlineUIContainer(cb) { BaselineAlignment = BaselineAlignment.Center });
-                }
+                var capturedLineIdx = lineIdx;
+                var cb = new CheckBox
+                {
+                    IsChecked = isChecklistChecked,
+                    Cursor = Cursors.Hand,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 6, 0),
+                    ToolTip = isChecklistChecked ? "Tamamlanmadı olarak işaretle" : "Tamamlandı olarak işaretle"
+                };
+                cb.Click += (_, _) => ToggleStickyNoteChecklistLine(note, capturedLineIdx);
+                p.Inlines.Add(new InlineUIContainer(cb) { BaselineAlignment = BaselineAlignment.Center });
             }
 
             foreach (var seg in lineRuns)
@@ -3647,73 +3823,55 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
                 var weight = seg.IsBold ? FontWeights.Bold : FontWeights.Normal;
                 var style = seg.IsItalic ? FontStyles.Italic : FontStyles.Normal;
-                var bg = seg.IsHighlight ? NoteHighlightBrush : Brushes.Transparent;
                 var decorations = BuildTextDecorations(seg.IsUnderline, isChecklistLine && isChecklistChecked);
-                var fg = isChecklistLine && isChecklistChecked ? NoteCheckedBrush : null;
+                var checkedFg = isChecklistLine && isChecklistChecked ? NoteCheckedBrush : null;
 
-                if (!enableInteractiveFeatures)
+                if (seg.IsCode)
                 {
-                    var r = new Run(text)
-                    {
-                        FontWeight = weight,
-                        FontStyle = style,
-                        Background = bg,
-                        TextDecorations = decorations
-                    };
-                    p.Inlines.Add(r);
+                    p.Inlines.Add(CreateNoteSegmentRun(text, weight, style, isCode: true, isHighlight: false, decorations, checkedFg));
                     continue;
                 }
 
-                int lastIndex = 0;
-                foreach (Match match in NoteUrlRegex.Matches(text))
+                // Normal metin içindeki `satır içi kod` bölümlerini ayırarak özel vurgula
+                int pos = 0;
+                foreach (Match codeMatch in NoteInlineBacktickRegex.Matches(text))
                 {
-                    if (match.Index > lastIndex)
+                    if (codeMatch.Index > pos)
                     {
-                        p.Inlines.Add(CreateStyledNoteRun(text[lastIndex..match.Index], weight, style, bg, decorations, fg));
+                        AppendTextWithLinks(
+                            p.Inlines,
+                            text[pos..codeMatch.Index],
+                            weight,
+                            style,
+                            seg.IsHighlight,
+                            decorations,
+                            checkedFg,
+                            hostRichTextBox);
                     }
 
-                    var rawUrl = match.Value.TrimEnd('.', ',', ';', ')', ']');
-                    var targetUrl = rawUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-                        ? rawUrl
-                        : "https://" + rawUrl;
+                    p.Inlines.Add(CreateNoteSegmentRun(
+                        codeMatch.Groups[1].Value,
+                        weight,
+                        style,
+                        isCode: true,
+                        isHighlight: false,
+                        decorations,
+                        checkedFg));
 
-                    var link = new Hyperlink(CreateStyledNoteRun(rawUrl, weight, style, bg, TextDecorations.Underline, null))
-                    {
-                        Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1D4ED8")),
-                        Cursor = Cursors.Hand,
-                        TextDecorations = TextDecorations.Underline,
-                        ToolTip = $"Tıklayarak aç: {targetUrl}"
-                    };
-                    if (hostRichTextBox is not null)
-                    {
-                        Point? linkDownPos = null;
-                        link.PreviewMouseLeftButtonDown += (_, mouseArgs) =>
-                        {
-                            linkDownPos = mouseArgs.GetPosition(hostRichTextBox);
-                        };
-                        link.PreviewMouseLeftButtonUp += async (_, mouseArgs) =>
-                        {
-                            if (linkDownPos is { } startPos)
-                            {
-                                var upPos = mouseArgs.GetPosition(hostRichTextBox);
-                                var dragged = Math.Abs(upPos.X - startPos.X) > SystemParameters.MinimumHorizontalDragDistance ||
-                                              Math.Abs(upPos.Y - startPos.Y) > SystemParameters.MinimumVerticalDragDistance;
-                                linkDownPos = null;
-                                if (!dragged && hostRichTextBox.Selection.IsEmpty)
-                                {
-                                    mouseArgs.Handled = true;
-                                    await CreateTabAsync(targetUrl, _activeTab?.GroupId ?? "general", _activeTab?.IsIncognito ?? false, switchTo: true);
-                                }
-                            }
-                        };
-                    }
-                    p.Inlines.Add(link);
-                    lastIndex = match.Index + rawUrl.Length;
+                    pos = codeMatch.Index + codeMatch.Length;
                 }
 
-                if (lastIndex < text.Length)
+                if (pos < text.Length)
                 {
-                    p.Inlines.Add(CreateStyledNoteRun(text[lastIndex..], weight, style, bg, decorations, fg));
+                    AppendTextWithLinks(
+                        p.Inlines,
+                        text[pos..],
+                        weight,
+                        style,
+                        seg.IsHighlight,
+                        decorations,
+                        checkedFg,
+                        hostRichTextBox);
                 }
             }
 
@@ -3721,11 +3879,215 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
-    private static Run CreateStyledNoteRun(
+    private static bool IsWholeLineFormattedAsCode(List<StickyNoteRun> lineRuns, string rawLinePlain)
+    {
+        if (string.IsNullOrWhiteSpace(rawLinePlain)) return false;
+        if (rawLinePlain.StartsWith("[ ] ", StringComparison.Ordinal) ||
+            rawLinePlain.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        return lineRuns.All(r => r.IsCode || string.IsNullOrWhiteSpace(r.Text)) &&
+               lineRuns.Any(r => r.IsCode && !string.IsNullOrWhiteSpace(r.Text));
+    }
+
+    private BlockUIContainer CreateStickyNoteCodeBlock(string codeText, string? languageLabel)
+    {
+        var label = string.IsNullOrWhiteSpace(languageLabel) ? "</> KOD" : $"</> {languageLabel.ToUpperInvariant()}";
+
+        var headerLabel = new TextBlock
+        {
+            Text = label,
+            FontSize = 10,
+            FontWeight = FontWeights.Bold,
+            FontFamily = NoteCodeFont,
+            Foreground = NoteCodeBlockAccentBrush,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var copyBtn = new Button
+        {
+            Content = "📋 Kopyala",
+            FontSize = 10,
+            Padding = new Thickness(6, 1, 6, 1),
+            Margin = new Thickness(4, 0, 0, 0),
+            Background = Brushes.Transparent,
+            Foreground = NoteCodeBlockTextBrush,
+            BorderThickness = new Thickness(0),
+            Cursor = Cursors.Hand,
+            ToolTip = "Kodu panoya kopyala"
+        };
+        copyBtn.Click += (_, e) =>
+        {
+            e.Handled = true;
+            try
+            {
+                Clipboard.SetText(codeText);
+                copyBtn.Content = "✓ Kopyalandı";
+                var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.2) };
+                t.Tick += (_, _) => { t.Stop(); copyBtn.Content = "📋 Kopyala"; };
+                t.Start();
+            }
+            catch { }
+        };
+
+        var runTerminalBtn = new Button
+        {
+            Content = ">_ Terminale",
+            FontSize = 10,
+            Padding = new Thickness(6, 1, 6, 1),
+            Margin = new Thickness(2, 0, 0, 0),
+            Background = Brushes.Transparent,
+            Foreground = NoteCodeBlockAccentBrush,
+            BorderThickness = new Thickness(0),
+            Cursor = Cursors.Hand,
+            ToolTip = "Terminal komut satırına gönder"
+        };
+        runTerminalBtn.Click += (_, e) =>
+        {
+            e.Handled = true;
+            var singleLine = codeText.Trim().Replace("\r\n", "\n");
+            if (TerminalDrawer.Visibility != Visibility.Visible)
+                ToggleTerminalDrawer();
+            TerminalInputBox.Text = singleLine.Replace("\n", "; ");
+            TerminalInputBox.Focus();
+            TerminalInputBox.CaretIndex = TerminalInputBox.Text.Length;
+        };
+
+        var rightButtons = new StackPanel { Orientation = Orientation.Horizontal };
+        rightButtons.Children.Add(copyBtn);
+        rightButtons.Children.Add(runTerminalBtn);
+        DockPanel.SetDock(rightButtons, Dock.Right);
+
+        var headerDock = new DockPanel();
+        headerDock.Children.Add(rightButtons);
+        headerDock.Children.Add(headerLabel);
+
+        var headerBorder = new Border
+        {
+            Background = NoteCodeBlockHeaderBrush,
+            Padding = new Thickness(8, 3, 6, 3),
+            CornerRadius = new CornerRadius(6, 6, 0, 0),
+            Child = headerDock
+        };
+
+        var codeBox = new TextBox
+        {
+            Text = codeText,
+            IsReadOnly = true,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Foreground = NoteCodeBlockTextBrush,
+            CaretBrush = NoteCodeBlockAccentBrush,
+            FontFamily = NoteCodeFont,
+            FontSize = 11.5,
+            Padding = new Thickness(8, 6, 8, 6),
+            TextWrapping = TextWrapping.NoWrap,
+            AcceptsReturn = true,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+
+        var cardStack = new StackPanel();
+        cardStack.Children.Add(headerBorder);
+        cardStack.Children.Add(codeBox);
+
+        var outerBorder = new Border
+        {
+            Background = NoteCodeBlockBgBrush,
+            BorderBrush = NoteCodeBlockAccentBrush,
+            BorderThickness = new Thickness(3, 1, 1, 1),
+            CornerRadius = new CornerRadius(7),
+            Margin = new Thickness(0, 4, 0, 4),
+            Child = cardStack
+        };
+
+        return new BlockUIContainer(outerBorder) { Margin = new Thickness(0, 2, 0, 2) };
+    }
+
+    private void AppendTextWithLinks(
+        InlineCollection inlines,
         string text,
         FontWeight weight,
         FontStyle style,
-        Brush background,
+        bool isHighlight,
+        TextDecorationCollection? decorations,
+        Brush? foreground,
+        RichTextBox? hostRichTextBox)
+    {
+        int lastIndex = 0;
+        foreach (Match match in NoteUrlRegex.Matches(text))
+        {
+            if (match.Index > lastIndex)
+            {
+                inlines.Add(CreateNoteSegmentRun(
+                    text[lastIndex..match.Index],
+                    weight,
+                    style,
+                    isCode: false,
+                    isHighlight,
+                    decorations,
+                    foreground));
+            }
+
+            var rawUrl = match.Value.TrimEnd('.', ',', ';', ')', ']');
+            var targetUrl = rawUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                ? rawUrl
+                : "https://" + rawUrl;
+
+            var link = new Hyperlink(CreateNoteSegmentRun(rawUrl, weight, style, isCode: false, isHighlight, TextDecorations.Underline, null))
+            {
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1D4ED8")),
+                Cursor = Cursors.Hand,
+                TextDecorations = TextDecorations.Underline,
+                ToolTip = $"Tıklayarak aç: {targetUrl}"
+            };
+            if (hostRichTextBox is not null)
+            {
+                Point? linkDownPos = null;
+                link.PreviewMouseLeftButtonDown += (_, mouseArgs) =>
+                {
+                    linkDownPos = mouseArgs.GetPosition(hostRichTextBox);
+                };
+                link.PreviewMouseLeftButtonUp += async (_, mouseArgs) =>
+                {
+                    if (linkDownPos is { } startPos)
+                    {
+                        var upPos = mouseArgs.GetPosition(hostRichTextBox);
+                        var dragged = Math.Abs(upPos.X - startPos.X) > SystemParameters.MinimumHorizontalDragDistance ||
+                                      Math.Abs(upPos.Y - startPos.Y) > SystemParameters.MinimumVerticalDragDistance;
+                        linkDownPos = null;
+                        if (!dragged && hostRichTextBox.Selection.IsEmpty)
+                        {
+                            mouseArgs.Handled = true;
+                            await CreateTabAsync(targetUrl, _activeTab?.GroupId ?? "general", _activeTab?.IsIncognito ?? false, switchTo: true);
+                        }
+                    }
+                };
+            }
+            inlines.Add(link);
+            lastIndex = match.Index + rawUrl.Length;
+        }
+
+        if (lastIndex < text.Length)
+        {
+            inlines.Add(CreateNoteSegmentRun(
+                text[lastIndex..],
+                weight,
+                style,
+                isCode: false,
+                isHighlight,
+                decorations,
+                foreground));
+        }
+    }
+
+    private static Run CreateNoteSegmentRun(
+        string text,
+        FontWeight weight,
+        FontStyle style,
+        bool isCode,
+        bool isHighlight,
         TextDecorationCollection? decorations,
         Brush? foreground)
     {
@@ -3733,10 +4095,18 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             FontWeight = weight,
             FontStyle = style,
-            Background = background,
+            Background = isCode ? NoteInlineCodeBgBrush : (isHighlight ? NoteHighlightBrush : Brushes.Transparent),
             TextDecorations = decorations
         };
-        if (foreground is not null) run.Foreground = foreground;
+        if (isCode)
+        {
+            run.FontFamily = NoteCodeFont;
+            run.Foreground = NoteInlineCodeFgBrush;
+        }
+        else if (foreground is not null)
+        {
+            run.Foreground = foreground;
+        }
         return run;
     }
 
@@ -3796,6 +4166,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                             : run.FontStyle;
                         var td = run.GetValue(Inline.TextDecorationsProperty) as TextDecorationCollection;
                         var bg = run.GetValue(TextElement.BackgroundProperty) as SolidColorBrush;
+                        var ff = run.GetValue(TextElement.FontFamilyProperty) as FontFamily ?? run.FontFamily;
+                        var isCode = (ff is not null && ff.Source.Contains("Consolas", StringComparison.OrdinalIgnoreCase)) ||
+                                     (bg is not null && bg.Color == NoteInlineCodeBgBrush.Color);
 
                         output.Add(new StickyNoteRun
                         {
@@ -3803,7 +4176,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                             IsBold = fw.ToOpenTypeWeight() >= FontWeights.Bold.ToOpenTypeWeight(),
                             IsItalic = fs == FontStyles.Italic,
                             IsUnderline = td is not null && td.Contains(TextDecorations.Underline[0]),
-                            IsHighlight = bg is not null && bg.Color.A > 0
+                            IsHighlight = !isCode && bg is not null && bg.Color == NoteHighlightBrush.Color,
+                            IsCode = isCode
                         });
                     }
                     break;
@@ -3899,11 +4273,23 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 var wasItalic = IsSelectionFormatted(rtb, NoteFormatKind.Italic);
                 var wasUnderline = IsSelectionFormatted(rtb, NoteFormatKind.Underline);
                 var wasHighlight = IsSelectionFormatted(rtb, NoteFormatKind.Highlight);
+                var wasCode = IsSelectionFormatted(rtb, NoteFormatKind.Code);
                 rtb.Selection.Text = text.Replace("\r\n", "\n");
                 rtb.Selection.ApplyPropertyValue(TextElement.FontWeightProperty, wasBold ? FontWeights.Bold : FontWeights.Normal);
                 rtb.Selection.ApplyPropertyValue(TextElement.FontStyleProperty, wasItalic ? FontStyles.Italic : FontStyles.Normal);
                 rtb.Selection.ApplyPropertyValue(Inline.TextDecorationsProperty, wasUnderline ? TextDecorations.Underline : null);
-                rtb.Selection.ApplyPropertyValue(TextElement.BackgroundProperty, wasHighlight ? NoteHighlightBrush : Brushes.Transparent);
+                if (wasCode)
+                {
+                    rtb.Selection.ApplyPropertyValue(TextElement.FontFamilyProperty, NoteCodeFont);
+                    rtb.Selection.ApplyPropertyValue(TextElement.BackgroundProperty, NoteInlineCodeBgBrush);
+                    rtb.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, NoteInlineCodeFgBrush);
+                }
+                else
+                {
+                    rtb.Selection.ApplyPropertyValue(TextElement.FontFamilyProperty, rtb.FontFamily);
+                    rtb.Selection.ApplyPropertyValue(TextElement.BackgroundProperty, wasHighlight ? NoteHighlightBrush : Brushes.Transparent);
+                    rtb.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, rtb.Foreground ?? Brushes.White);
+                }
                 rtb.CaretPosition = rtb.Selection.End;
             }
         }
@@ -4379,7 +4765,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         if (sender is not Button btn || btn.Tag is not StickyNoteItem note) return;
         _editingNoteItem = note;
-        LoadNoteIntoRichTextBox(EditNoteTextBox, note, EditNotePlaceholder, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight);
+        LoadNoteIntoRichTextBox(EditNoteTextBox, note, EditNotePlaceholder, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight, BtnEditNoteCode);
         WebAreaGrid.Visibility = Visibility.Hidden;
         EditNoteModalOverlay.Visibility = Visibility.Visible;
         EditNoteTextBox.Focus();
@@ -4391,7 +4777,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
         var alt = (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt;
 
-        if (HandleNoteFormatShortcut(EditNoteTextBox, e, ctrl, shift, alt, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight))
+        if (HandleNoteFormatShortcut(EditNoteTextBox, e, ctrl, shift, alt, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight, BtnEditNoteCode))
         {
             return;
         }
@@ -4415,7 +4801,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void EditNoteTextBox_SelectionChanged(object sender, RoutedEventArgs e)
     {
-        UpdateNoteFormatButtons(EditNoteTextBox, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight);
+        UpdateNoteFormatButtons(EditNoteTextBox, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight, BtnEditNoteCode);
     }
 
     private void EditNoteTextBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -4424,16 +4810,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     private void BtnEditNoteBold_Click(object sender, RoutedEventArgs e)
-        => ToggleNoteFormat(EditNoteTextBox, NoteFormatKind.Bold, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight);
+        => ToggleNoteFormat(EditNoteTextBox, NoteFormatKind.Bold, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight, BtnEditNoteCode);
 
     private void BtnEditNoteItalic_Click(object sender, RoutedEventArgs e)
-        => ToggleNoteFormat(EditNoteTextBox, NoteFormatKind.Italic, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight);
+        => ToggleNoteFormat(EditNoteTextBox, NoteFormatKind.Italic, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight, BtnEditNoteCode);
 
     private void BtnEditNoteUnderline_Click(object sender, RoutedEventArgs e)
-        => ToggleNoteFormat(EditNoteTextBox, NoteFormatKind.Underline, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight);
+        => ToggleNoteFormat(EditNoteTextBox, NoteFormatKind.Underline, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight, BtnEditNoteCode);
 
     private void BtnEditNoteHighlight_Click(object sender, RoutedEventArgs e)
-        => ToggleNoteFormat(EditNoteTextBox, NoteFormatKind.Highlight, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight);
+        => ToggleNoteFormat(EditNoteTextBox, NoteFormatKind.Highlight, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight, BtnEditNoteCode);
+
+    private void BtnEditNoteCode_Click(object sender, RoutedEventArgs e)
+        => ToggleNoteFormat(EditNoteTextBox, NoteFormatKind.Code, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight, BtnEditNoteCode);
 
     private void BtnEditNoteChecklist_Click(object sender, RoutedEventArgs e)
         => ToggleChecklistOnCurrentParagraph(EditNoteTextBox, EditNotePlaceholder);
