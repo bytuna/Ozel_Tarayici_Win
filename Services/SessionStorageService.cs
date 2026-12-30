@@ -45,6 +45,8 @@ public static class SessionStorageService
                     data.FinanceSymbols ??= new List<string> { "USD/TRY", "EUR/TRY", "GAU/TRY", "BTC/USD", "XU100" };
                     data.RssFeeds ??= new List<RssFeedSource>();
                     data.ScratchpadText ??= string.Empty;
+                    data.Scratchpads ??= new List<ScratchpadNoteEntry>();
+                    data.ActiveScratchpadId ??= string.Empty;
                     if (data.DashboardColumns < 1 || data.DashboardColumns > 3) data.DashboardColumns = 2;
                     data.DashboardModules = EnsureAllDashboardModules(data.DashboardModules, data.ShowFinanceTicker, data.ShowRssFeed);
                     foreach (var pwd in data.SavedPasswords)

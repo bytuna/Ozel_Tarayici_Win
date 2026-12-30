@@ -402,6 +402,7 @@ public sealed class StickyNoteRun
 
 public sealed class StickyNoteItem : INotifyPropertyChanged
 {
+    private string _title = string.Empty;
     private string _text = string.Empty;
     private List<StickyNoteRun>? _runs;
     private string _colorHex = "#FEF08A";
@@ -418,6 +419,20 @@ public sealed class StickyNoteItem : INotifyPropertyChanged
 
     [JsonIgnore]
     public string CreatedAtText => CreatedAt.ToString("dd.MM.yyyy HH:mm");
+
+    public string Title
+    {
+        get => _title;
+        set
+        {
+            _title = value ?? string.Empty;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Title)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasTitle)));
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasTitle => !string.IsNullOrWhiteSpace(_title);
 
     public string Text
     {
@@ -657,6 +672,45 @@ public sealed class ClipboardHistoryEntry
     }
 }
 
+public sealed class ScratchpadNoteEntry : INotifyPropertyChanged
+{
+    private string _title = "Yeni Karalama";
+    private string _text = string.Empty;
+    private List<StickyNoteRun>? _runs;
+    private DateTime _updatedAt = DateTime.Now;
+
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public bool IsCustomTitle { get; set; }
+
+    public string Title
+    {
+        get => _title;
+        set { _title = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Title))); }
+    }
+
+    public string Text
+    {
+        get => _text;
+        set { _text = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Text))); }
+    }
+
+    public List<StickyNoteRun>? Runs
+    {
+        get => _runs;
+        set { _runs = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Runs))); }
+    }
+
+    public DateTime UpdatedAt
+    {
+        get => _updatedAt;
+        set { _updatedAt = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UpdatedAt))); }
+    }
+
+    public override string ToString() => Title;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
 public sealed class DashboardModuleConfig
 {
     public string Id { get; set; } = string.Empty;
@@ -717,6 +771,9 @@ public sealed class AppSessionData
         new RssFeedSource { Title = "NTV", Url = "https://www.ntv.com.tr/son-dakika.rss" }
     };
     public string ScratchpadText { get; set; } = string.Empty;
+    public List<StickyNoteRun>? ScratchpadRuns { get; set; }
+    public List<ScratchpadNoteEntry> Scratchpads { get; set; } = new();
+    public string ActiveScratchpadId { get; set; } = string.Empty;
     public int DashboardColumns { get; set; } = 2;
     public List<DashboardModuleConfig> DashboardModules { get; set; } = CreateDefaultDashboardModules();
 

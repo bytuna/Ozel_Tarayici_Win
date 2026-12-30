@@ -200,6 +200,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         RssSourcesItemsControl.ItemsSource = _rssSources;
         RssArticlesItemsControl.ItemsSource = _filteredRssArticles;
         ClipboardHistoryItemsControl.ItemsSource = _clipboardHistory;
+        ScratchpadSelectorCombo.ItemsSource = _scratchpads;
 
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
@@ -216,8 +217,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         NewNoteRemDatePicker.SelectedDate = DateTime.Today;
         DataObject.AddPastingHandler(NoteInputBox, NoteRichTextBox_Pasting);
         DataObject.AddPastingHandler(EditNoteTextBox, NoteRichTextBox_Pasting);
+        DataObject.AddPastingHandler(ScratchpadBox, ScratchpadBox_Pasting);
         ClearNoteRichTextBox(NoteInputBox, NoteInputPlaceholder, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight, BtnNewNoteCode);
         ClearNoteRichTextBox(EditNoteTextBox, EditNotePlaceholder, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight, BtnEditNoteCode);
+        ClearNoteRichTextBox(ScratchpadBox, ScratchpadPlaceholder, BtnScratchpadBold, null, null, BtnScratchpadHighlight);
         var notesView = CollectionViewSource.GetDefaultView(_notes);
         notesView.Filter = FilterStickyNote;
         InitializeTrayIcon();
@@ -378,7 +381,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             foreach (var src in _sessionData.RssFeeds) _rssSources.Add(src);
             if (ScratchpadBox is not null)
             {
-                ScratchpadBox.Text = _sessionData.ScratchpadText ?? string.Empty;
+                LoadScratchpadFromSession();
             }
             if (AccentHexBox is not null)
             {
@@ -3043,6 +3046,15 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void BtnAddNote_Click(object sender, RoutedEventArgs e) => AddStickyNote();
 
+    private void NoteTitleBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            NoteInputBox.Focus();
+            e.Handled = true;
+        }
+    }
+
     private void ChkNewNoteAlarm_Changed(object sender, RoutedEventArgs e)
     {
         if (NewNoteAlarmPanel is null) return;
@@ -3105,11 +3117,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var color = palette[_notes.Count % palette.Length];
         InsertNoteRespectingPin(new StickyNoteItem
         {
+            Title = NoteTitleBox.Text.Trim(),
             Text = text,
             Runs = runs,
             ColorHex = color,
             ReminderDueTime = reminderDue
         });
+        NoteTitleBox.Clear();
         ClearNoteRichTextBox(NoteInputBox, NoteInputPlaceholder, BtnNewNoteBold, BtnNewNoteItalic, BtnNewNoteUnderline, BtnNewNoteHighlight, BtnNewNoteCode);
         ChkNewNoteAlarm.IsChecked = false;
         NewNoteRemTimeBox.Clear();
@@ -3260,6 +3274,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         var query = NoteSearchBox?.Text?.Trim() ?? string.Empty;
         if (!string.IsNullOrEmpty(query) &&
+            !(note.Title ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase) &&
             !(note.Text ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase))
         {
             return false;
@@ -3761,12 +3776,14 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     private static readonly Regex NoteInlineBacktickRegex = new(@"`([^`\r\n]+)`", RegexOptions.Compiled);
+    private static readonly Regex NoteMarkdownHeadingRegex = new(@"^(#{1,3})\s+(.+)$", RegexOptions.Compiled);
 
     private void BuildNoteDocument(
         FlowDocument doc,
         StickyNoteItem note,
         bool enableInteractiveFeatures,
-        RichTextBox? hostRichTextBox = null)
+        RichTextBox? hostRichTextBox = null,
+        bool autoGroupPlainCodeLines = false)
     {
         doc.Blocks.Clear();
         doc.PagePadding = new Thickness(0);
@@ -3807,7 +3824,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 if (trimmedLine.Length > 6 && trimmedLine.EndsWith("```", StringComparison.Ordinal))
                 {
                     var singleCode = trimmedLine[3..^3].Trim();
-                    doc.Blocks.Add(CreateStickyNoteCodeBlock(singleCode, null));
+                    doc.Blocks.Add(CreateStickyNoteCodeBlock(singleCode, null, hostRichTextBox));
                     continue;
                 }
 
@@ -3827,30 +3844,61 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
                 if (closeIdx >= 0)
                 {
-                    doc.Blocks.Add(CreateStickyNoteCodeBlock(string.Join("\n", codeLines), lang));
+                    doc.Blocks.Add(CreateStickyNoteCodeBlock(string.Join("\n", codeLines), lang, hostRichTextBox));
                     lineIdx = closeIdx;
                     continue;
                 }
             }
 
-            // 2) Araç çubuğundan bütünüyle "Kod" olarak biçimlendirilmiş satır(lar) -> Özel Kod Bloğu Kartı
-            if (IsWholeLineFormattedAsCode(lineRuns, rawLinePlain))
+            // 2) Markdown başlıkları: # Başlık, ## Başlık, ### Başlık (temiz görünüm)
+            var headingMatch = NoteMarkdownHeadingRegex.Match(trimmedLine);
+            if (headingMatch.Success)
+            {
+                var level = headingMatch.Groups[1].Value.Length;
+                var headingText = headingMatch.Groups[2].Value.Trim();
+                var headingPara = new Paragraph
+                {
+                    Margin = new Thickness(0, lineIdx == 0 ? 0 : 6, 0, 4),
+                    FontWeight = FontWeights.Bold,
+                    FontSize = level switch { 1 => 15.5, 2 => 14.5, _ => 13.5 }
+                };
+                AppendTextWithLinks(
+                    headingPara.Inlines,
+                    headingText,
+                    FontWeights.Bold,
+                    FontStyles.Normal,
+                    isHighlight: false,
+                    decorations: null,
+                    foreground: null,
+                    hostRichTextBox);
+                doc.Blocks.Add(headingPara);
+                continue;
+            }
+
+            // 3) Araç çubuğundan bütünüyle "Kod" olarak biçimlendirilmiş veya (Karalama'da) otomatik algılanan kod satır(ları)
+            bool isFormattedCodeLine = IsWholeLineFormattedAsCode(lineRuns, rawLinePlain);
+            bool isPlainCodeLine = autoGroupPlainCodeLines && LooksLikeCodeLine(rawLinePlain);
+            if (isFormattedCodeLine || isPlainCodeLine)
             {
                 var blockLines = new List<string> { rawLinePlain };
                 while (lineIdx + 1 < lines.Count)
                 {
                     var nextRuns = lines[lineIdx + 1];
                     var nextPlain = string.Concat(nextRuns.Select(r => r.Text));
-                    if (!IsWholeLineFormattedAsCode(nextRuns, nextPlain)) break;
+                    if (NoteMarkdownHeadingRegex.IsMatch(nextPlain.Trim()) || nextPlain.Trim().StartsWith("```", StringComparison.Ordinal))
+                        break;
+                    var nextIsCode = IsWholeLineFormattedAsCode(nextRuns, nextPlain) ||
+                                     (autoGroupPlainCodeLines && LooksLikeCodeLine(nextPlain));
+                    if (!nextIsCode) break;
                     blockLines.Add(nextPlain);
                     lineIdx++;
                 }
 
-                doc.Blocks.Add(CreateStickyNoteCodeBlock(string.Join("\n", blockLines), null));
+                doc.Blocks.Add(CreateStickyNoteCodeBlock(string.Join("\n", blockLines), null, hostRichTextBox));
                 continue;
             }
 
-            // 3) Standart paragraf (liste kutusu + satır içi `kod` + URL linkleri)
+            // 4) Standart paragraf (liste kutusu + satır içi `kod` + URL linkleri)
             var p = new Paragraph { Margin = new Thickness(0, 1, 0, 1) };
             bool isChecklistLine = false;
             bool isChecklistChecked = false;
@@ -3950,7 +3998,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                lineRuns.Any(r => r.IsCode && !string.IsNullOrWhiteSpace(r.Text));
     }
 
-    private BlockUIContainer CreateStickyNoteCodeBlock(string codeText, string? languageLabel)
+    private BlockUIContainer CreateStickyNoteCodeBlock(string codeText, string? languageLabel, RichTextBox? hostRichTextBox = null)
     {
         var label = string.IsNullOrWhiteSpace(languageLabel) ? "</> KOD" : $"</> {languageLabel.ToUpperInvariant()}";
 
@@ -3968,7 +4016,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             Content = "📋 Kopyala",
             FontSize = 10,
-            Padding = new Thickness(6, 1, 6, 1),
+            Padding = new Thickness(5, 1, 5, 1),
             Margin = new Thickness(4, 0, 0, 0),
             Background = Brushes.Transparent,
             Foreground = NoteCodeBlockTextBrush,
@@ -3982,7 +4030,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             try
             {
                 Clipboard.SetText(codeText);
-                copyBtn.Content = "✓ Kopyalandı";
+                copyBtn.Content = "✓";
                 var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.2) };
                 t.Tick += (_, _) => { t.Stop(); copyBtn.Content = "📋 Kopyala"; };
                 t.Start();
@@ -3994,7 +4042,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             Content = ">_ Terminale",
             FontSize = 10,
-            Padding = new Thickness(6, 1, 6, 1),
+            Padding = new Thickness(5, 1, 5, 1),
             Margin = new Thickness(2, 0, 0, 0),
             Background = Brushes.Transparent,
             Foreground = NoteCodeBlockAccentBrush,
@@ -4005,10 +4053,15 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         runTerminalBtn.Click += (_, e) =>
         {
             e.Handled = true;
-            var singleLine = codeText.Trim().Replace("\r\n", "\n");
+            var cmdLines = codeText.Replace("\r\n", "\n")
+                .Split('\n')
+                .Select(StripInlineShellComment)
+                .Where(l => !string.IsNullOrWhiteSpace(l));
+            var singleLine = string.Join("; ", cmdLines);
+            if (string.IsNullOrWhiteSpace(singleLine)) singleLine = codeText.Trim();
             if (TerminalDrawer.Visibility != Visibility.Visible)
                 ToggleTerminalDrawer();
-            TerminalInputBox.Text = singleLine.Replace("\n", "; ");
+            TerminalInputBox.Text = singleLine;
             TerminalInputBox.Focus();
             TerminalInputBox.CaretIndex = TerminalInputBox.Text.Length;
         };
@@ -4030,26 +4083,34 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Child = headerDock
         };
 
-        var codeBox = new TextBox
+        var codeDoc = BuildSyntaxHighlightedCodeDocument(codeText);
+        var codeBox = new RichTextBox(codeDoc)
         {
-            Text = codeText,
             IsReadOnly = true,
+            IsReadOnlyCaretVisible = false,
+            IsDocumentEnabled = true,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
             Foreground = NoteCodeBlockTextBrush,
-            CaretBrush = NoteCodeBlockAccentBrush,
+            CaretBrush = Brushes.Transparent,
+            SelectionBrush = CreateFrozenBrush("#2563EB"),
+            SelectionOpacity = 0.35,
             FontFamily = NoteCodeFont,
             FontSize = 11.5,
             Padding = new Thickness(8, 6, 8, 6),
-            TextWrapping = TextWrapping.NoWrap,
-            AcceptsReturn = true,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Cursor = Cursors.IBeam
         };
+        codeBox.PreviewMouseWheel += StickyNoteRichBox_PreviewMouseWheel;
 
-        var cardStack = new StackPanel();
-        cardStack.Children.Add(headerBorder);
-        cardStack.Children.Add(codeBox);
+        var cardGrid = new Grid();
+        cardGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        cardGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(headerBorder, 0);
+        Grid.SetRow(codeBox, 1);
+        cardGrid.Children.Add(headerBorder);
+        cardGrid.Children.Add(codeBox);
 
         var outerBorder = new Border
         {
@@ -4058,10 +4119,177 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             BorderThickness = new Thickness(3, 1, 1, 1),
             CornerRadius = new CornerRadius(7),
             Margin = new Thickness(0, 4, 0, 4),
-            Child = cardStack
+            ClipToBounds = true,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Child = cardGrid
         };
 
+        if (hostRichTextBox is not null)
+        {
+            void ApplyMaxWidth()
+            {
+                var w = hostRichTextBox.ActualWidth;
+                if (w > 60)
+                    outerBorder.MaxWidth = Math.Max(180, w - 20);
+            }
+            ApplyMaxWidth();
+
+            var weakBorder = new WeakReference<Border>(outerBorder);
+            SizeChangedEventHandler? sizeHandler = null;
+            sizeHandler = (_, _) =>
+            {
+                if (weakBorder.TryGetTarget(out var target))
+                {
+                    var w = hostRichTextBox.ActualWidth;
+                    if (w > 60)
+                        target.MaxWidth = Math.Max(180, w - 20);
+                }
+                else
+                {
+                    hostRichTextBox.SizeChanged -= sizeHandler;
+                }
+            };
+            hostRichTextBox.SizeChanged += sizeHandler;
+        }
+
         return new BlockUIContainer(outerBorder) { Margin = new Thickness(0, 2, 0, 2) };
+    }
+
+    private static readonly Brush CodeCommentBrush = CreateFrozenBrush("#86EFAC");
+    private static readonly Brush CodeKeywordBrush = CreateFrozenBrush("#38BDF8");
+
+    private static FlowDocument BuildSyntaxHighlightedCodeDocument(string codeText)
+    {
+        var doc = new FlowDocument
+        {
+            PagePadding = new Thickness(0),
+            FontFamily = NoteCodeFont,
+            FontSize = 11.5,
+            Foreground = NoteCodeBlockTextBrush
+        };
+
+        var rawLines = (codeText ?? string.Empty).Replace("\r\n", "\n").Split('\n');
+        foreach (var rawLine in rawLines)
+        {
+            var p = new Paragraph
+            {
+                Margin = new Thickness(0, 1.5, 0, 1.5),
+                LineHeight = 17
+            };
+
+            int commentIdx = FindInlineShellCommentIndex(rawLine);
+            if (commentIdx >= 0)
+            {
+                var codePart = rawLine[..commentIdx].TrimEnd();
+                var commentPart = rawLine[commentIdx..];
+
+                if (!string.IsNullOrEmpty(codePart))
+                {
+                    AppendHighlightedCommandRuns(p.Inlines, codePart);
+                    p.Inlines.Add(new Run("  "));
+                }
+
+                p.Inlines.Add(new Run(commentPart)
+                {
+                    Foreground = CodeCommentBrush,
+                    FontStyle = FontStyles.Italic
+                });
+            }
+            else if (!string.IsNullOrEmpty(rawLine))
+            {
+                AppendHighlightedCommandRuns(p.Inlines, rawLine);
+            }
+
+            doc.Blocks.Add(p);
+        }
+
+        return doc;
+    }
+
+    private static void AppendHighlightedCommandRuns(InlineCollection inlines, string codePart)
+    {
+        var leadingLen = 0;
+        while (leadingLen < codePart.Length && char.IsWhiteSpace(codePart[leadingLen]))
+            leadingLen++;
+
+        if (leadingLen > 0)
+            inlines.Add(new Run(codePart[..leadingLen]));
+
+        var rest = codePart[leadingLen..];
+        var spaceIdx = rest.IndexOfAny([' ', '\t']);
+        if (spaceIdx > 0)
+        {
+            inlines.Add(new Run(rest[..spaceIdx])
+            {
+                Foreground = CodeKeywordBrush,
+                FontWeight = FontWeights.SemiBold
+            });
+            inlines.Add(new Run(rest[spaceIdx..])
+            {
+                Foreground = NoteCodeBlockTextBrush
+            });
+        }
+        else if (!string.IsNullOrEmpty(rest))
+        {
+            inlines.Add(new Run(rest)
+            {
+                Foreground = CodeKeywordBrush,
+                FontWeight = FontWeights.SemiBold
+            });
+        }
+    }
+
+    private static int FindInlineShellCommentIndex(string line)
+    {
+        if (string.IsNullOrEmpty(line)) return -1;
+        bool inSingle = false;
+        bool inDouble = false;
+
+        for (int i = 0; i < line.Length; i++)
+        {
+            char c = line[i];
+            if (c == '\\' && i + 1 < line.Length && (inDouble || !inSingle))
+            {
+                i++;
+                continue;
+            }
+            if (c == '\'' && !inDouble)
+            {
+                inSingle = !inSingle;
+                continue;
+            }
+            if (c == '"' && !inSingle)
+            {
+                inDouble = !inDouble;
+                continue;
+            }
+
+            if (!inSingle && !inDouble && c == '#')
+            {
+                if (i == 0)
+                {
+                    if (line.StartsWith("#!", StringComparison.Ordinal) ||
+                        line.StartsWith("#region", StringComparison.OrdinalIgnoreCase) ||
+                        line.StartsWith("#endregion", StringComparison.OrdinalIgnoreCase) ||
+                        line.StartsWith("#pragma", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return -1;
+                    }
+                    return 0;
+                }
+                if (char.IsWhiteSpace(line[i - 1]))
+                {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static string StripInlineShellComment(string line)
+    {
+        int idx = FindInlineShellCommentIndex(line);
+        return idx >= 0 ? line[..idx].Trim() : line.Trim();
     }
 
     private void AppendTextWithLinks(
@@ -4824,6 +5052,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         if (sender is not Button btn || btn.Tag is not StickyNoteItem note) return;
         _editingNoteItem = note;
+        EditNoteTitleBox.Text = note.Title ?? string.Empty;
         LoadNoteIntoRichTextBox(EditNoteTextBox, note, EditNotePlaceholder, BtnEditNoteBold, BtnEditNoteItalic, BtnEditNoteUnderline, BtnEditNoteHighlight, BtnEditNoteCode);
         WebAreaGrid.Visibility = Visibility.Hidden;
         EditNoteModalOverlay.Visibility = Visibility.Visible;
@@ -5144,6 +5373,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
 
         var savedNote = _editingNoteItem;
+        savedNote.Title = EditNoteTitleBox.Text.Trim();
         savedNote.Runs = runs;
         savedNote.Text = text;
         _editingNoteItem = null;
@@ -5601,6 +5831,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 ShowRssFeed = _sessionData.ShowRssFeed,
                 RssFeeds = _sessionData.RssFeeds,
                 ScratchpadText = _sessionData.ScratchpadText,
+                ScratchpadRuns = _sessionData.ScratchpadRuns,
                 DashboardColumns = _sessionData.DashboardColumns,
                 DashboardModules = _sessionData.DashboardModules,
                 RememberTabs = _sessionData.RememberTabs,
@@ -8150,7 +8381,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _sessionData.ShowFinanceTicker = ChkShowFinanceTicker.IsChecked == true;
         _sessionData.ShowRssFeed = ChkShowRssFeed.IsChecked == true;
         _sessionData.RunOnWindowsStartup = ChkRunOnStartup.IsChecked == true;
-        if (ScratchpadBox is not null) _sessionData.ScratchpadText = ScratchpadBox.Text;
+        if (ScratchpadBox is not null)
+        {
+            SyncActiveScratchpadFromEditor();
+            _sessionData.Scratchpads = _scratchpads.ToList();
+            _sessionData.ActiveScratchpadId = _activeScratchpad?.Id ?? string.Empty;
+        }
 
         if (_sessionData.RememberTabs)
         {
@@ -8809,17 +9045,491 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private void BtnCloseClipboardDrawer_Click(object sender, RoutedEventArgs e)
         => ClipboardDrawer.Visibility = Visibility.Collapsed;
 
+    private readonly ObservableCollection<ScratchpadNoteEntry> _scratchpads = new();
+    private ScratchpadNoteEntry? _activeScratchpad;
+    private bool _suppressScratchpadSync;
+    private bool _isScratchpadEditing = true;
+
+    private static string DeriveScratchpadTitle(string? text, int fallbackIndex)
+    {
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            var lines = text.Replace("\r\n", "\n").Split('\n');
+            foreach (var rawLine in lines)
+            {
+                var t = rawLine.Trim();
+                if (string.IsNullOrEmpty(t) || t.StartsWith("```", StringComparison.Ordinal)) continue;
+                t = Regex.Replace(t, @"^#{1,3}\s+", string.Empty).Trim('`', ' ');
+                if (string.IsNullOrEmpty(t)) continue;
+                return t.Length > 34 ? t[..34] + "..." : t;
+            }
+        }
+        return $"Yeni Karalama #{Math.Max(1, fallbackIndex)}";
+    }
+
+    private void LoadScratchpadFromSession()
+    {
+        _suppressScratchpadSync = true;
+        try
+        {
+            _scratchpads.Clear();
+            if (_sessionData.Scratchpads is { Count: > 0 })
+            {
+                foreach (var sp in _sessionData.Scratchpads)
+                {
+                    if (sp is null) continue;
+                    sp.Runs = StripLegacyCodeHighlightRuns(sp.Runs);
+                    if (string.IsNullOrWhiteSpace(sp.Title))
+                        sp.Title = DeriveScratchpadTitle(sp.Text, _scratchpads.Count + 1);
+                    _scratchpads.Add(sp);
+                }
+            }
+
+            if (_scratchpads.Count == 0)
+            {
+                var first = new ScratchpadNoteEntry
+                {
+                    Text = _sessionData.ScratchpadText ?? string.Empty,
+                    Runs = StripLegacyCodeHighlightRuns(_sessionData.ScratchpadRuns),
+                    Title = DeriveScratchpadTitle(_sessionData.ScratchpadText, 1)
+                };
+                _scratchpads.Add(first);
+                _sessionData.ActiveScratchpadId = first.Id;
+            }
+
+            var target = _scratchpads.FirstOrDefault(s => string.Equals(s.Id, _sessionData.ActiveScratchpadId, StringComparison.Ordinal))
+                         ?? _scratchpads[0];
+
+            SelectAndDisplayScratchpad(target);
+        }
+        finally
+        {
+            _suppressScratchpadSync = false;
+        }
+    }
+
+    private static List<StickyNoteRun>? StripLegacyCodeHighlightRuns(List<StickyNoteRun>? runs)
+    {
+        return runs?
+            .Select(r =>
+            {
+                var c = r.CloneWithText(r.Text);
+                c.IsCode = false;
+                return c;
+            })
+            .ToList();
+    }
+
+    private void SelectAndDisplayScratchpad(ScratchpadNoteEntry entry)
+    {
+        _suppressScratchpadSync = true;
+        try
+        {
+            _activeScratchpad = entry;
+            _sessionData.ActiveScratchpadId = entry.Id;
+            _sessionData.ScratchpadText = entry.Text ?? string.Empty;
+            _sessionData.ScratchpadRuns = entry.Runs;
+
+            if (ScratchpadSelectorCombo.SelectedItem != entry)
+                ScratchpadSelectorCombo.SelectedItem = entry;
+
+            if (ScratchpadTitleBox is not null)
+            {
+                ScratchpadTitleBox.Text = entry.IsCustomTitle ? entry.Title : string.Empty;
+            }
+
+            var tempNote = new StickyNoteItem
+            {
+                Text = entry.Text ?? string.Empty,
+                Runs = entry.Runs
+            };
+            LoadNoteIntoRichTextBox(
+                ScratchpadBox,
+                tempNote,
+                ScratchpadPlaceholder,
+                BtnScratchpadBold,
+                null,
+                null,
+                BtnScratchpadHighlight);
+
+            SetScratchpadMode(isEditing: string.IsNullOrWhiteSpace(entry.Text));
+        }
+        finally
+        {
+            _suppressScratchpadSync = false;
+        }
+    }
+
+    private void SyncActiveScratchpadFromEditor()
+    {
+        if (ScratchpadBox is null) return;
+        var (spText, spRuns) = ExtractNoteContent(ScratchpadBox.Document);
+        _sessionData.ScratchpadText = spText;
+        _sessionData.ScratchpadRuns = spRuns;
+
+        if (_activeScratchpad is not null)
+        {
+            _activeScratchpad.Text = spText;
+            _activeScratchpad.Runs = spRuns;
+            _activeScratchpad.UpdatedAt = DateTime.Now;
+            var customTitle = ScratchpadTitleBox?.Text?.Trim() ?? string.Empty;
+            if (!string.IsNullOrEmpty(customTitle))
+            {
+                _activeScratchpad.IsCustomTitle = true;
+                _activeScratchpad.Title = customTitle;
+            }
+            else
+            {
+                _activeScratchpad.IsCustomTitle = false;
+                var idx = Math.Max(1, _scratchpads.IndexOf(_activeScratchpad) + 1);
+                _activeScratchpad.Title = DeriveScratchpadTitle(spText, idx);
+            }
+        }
+    }
+
+    private void ScratchpadTitleBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isInitializingSession || _suppressScratchpadSync || _activeScratchpad is null) return;
+        var customTitle = ScratchpadTitleBox.Text.Trim();
+        if (!string.IsNullOrEmpty(customTitle))
+        {
+            _activeScratchpad.IsCustomTitle = true;
+            _activeScratchpad.Title = customTitle;
+        }
+        else
+        {
+            _activeScratchpad.IsCustomTitle = false;
+            var idx = Math.Max(1, _scratchpads.IndexOf(_activeScratchpad) + 1);
+            _activeScratchpad.Title = DeriveScratchpadTitle(_activeScratchpad.Text, idx);
+        }
+        _activeScratchpad.UpdatedAt = DateTime.Now;
+    }
+
+    private void ScratchpadSelectorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressScratchpadSync) return;
+        if (ScratchpadSelectorCombo.SelectedItem is not ScratchpadNoteEntry selected || ReferenceEquals(selected, _activeScratchpad))
+            return;
+
+        SyncActiveScratchpadFromEditor();
+        SelectAndDisplayScratchpad(selected);
+        SaveCurrentSessionState();
+    }
+
+    private void BtnNewScratchpad_Click(object sender, RoutedEventArgs e)
+    {
+        SyncActiveScratchpadFromEditor();
+
+        // Halihazırda boş bir aktif karalama varsa yenisini yığmak yerine ona odaklan
+        if (_activeScratchpad is not null && string.IsNullOrWhiteSpace(_activeScratchpad.Text))
+        {
+            SetScratchpadMode(isEditing: true);
+            ScratchpadBox.Focus();
+            return;
+        }
+
+        var fresh = new ScratchpadNoteEntry
+        {
+            Title = $"Yeni Karalama #{_scratchpads.Count + 1}",
+            IsCustomTitle = false
+        };
+        _scratchpads.Insert(0, fresh);
+        SelectAndDisplayScratchpad(fresh);
+        SetScratchpadMode(isEditing: true);
+        SaveCurrentSessionState();
+        ScratchpadTitleBox.Focus();
+    }
+
+    private void BtnDeleteScratchpad_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeScratchpad is null) return;
+
+        if (_scratchpads.Count <= 1)
+        {
+            _activeScratchpad.Text = string.Empty;
+            _activeScratchpad.Runs = null;
+            _activeScratchpad.IsCustomTitle = false;
+            _activeScratchpad.Title = "Yeni Karalama #1";
+            SelectAndDisplayScratchpad(_activeScratchpad);
+            SetScratchpadMode(isEditing: true);
+            SaveCurrentSessionState();
+            ScratchpadBox.Focus();
+            return;
+        }
+
+        var idx = _scratchpads.IndexOf(_activeScratchpad);
+        _scratchpads.Remove(_activeScratchpad);
+        var next = _scratchpads[Math.Clamp(idx, 0, _scratchpads.Count - 1)];
+        SelectAndDisplayScratchpad(next);
+        SaveCurrentSessionState();
+    }
+
+    private void SetScratchpadMode(bool isEditing)
+    {
+        _isScratchpadEditing = isEditing;
+        if (ScratchpadBox is null || ScratchpadPreviewBox is null || ScratchpadEditToolbar is null) return;
+
+        if (isEditing)
+        {
+            ScratchpadPreviewBox.Visibility = Visibility.Collapsed;
+            ScratchpadBox.Visibility = Visibility.Visible;
+            ScratchpadEditToolbar.Visibility = Visibility.Visible;
+            BtnScratchpadToggleMode.Content = "👁️ Önizle";
+            UpdateNotePlaceholder(ScratchpadBox, ScratchpadPlaceholder);
+        }
+        else
+        {
+            ScratchpadBox.Visibility = Visibility.Collapsed;
+            ScratchpadEditToolbar.Visibility = Visibility.Collapsed;
+            ScratchpadPlaceholder.Visibility = Visibility.Collapsed;
+            ScratchpadPreviewBox.Visibility = Visibility.Visible;
+            BtnScratchpadToggleMode.Content = "✏️ Düzenle";
+
+            var (spText, spRuns) = ExtractNoteContent(ScratchpadBox.Document);
+            var previewNote = new StickyNoteItem
+            {
+                Text = spText,
+                Runs = spRuns
+            };
+            BuildNoteDocument(
+                ScratchpadPreviewBox.Document,
+                previewNote,
+                enableInteractiveFeatures: true,
+                hostRichTextBox: ScratchpadPreviewBox,
+                autoGroupPlainCodeLines: true);
+        }
+
+        UpdateScratchpadCodeIndicator();
+    }
+
+    private void BtnScratchpadToggleMode_Click(object sender, RoutedEventArgs e)
+    {
+        SetScratchpadMode(!_isScratchpadEditing);
+        if (_isScratchpadEditing)
+            ScratchpadBox.Focus();
+    }
+
+    private void BtnScratchpadApplyPreview_Click(object sender, RoutedEventArgs e)
+    {
+        SaveCurrentSessionState();
+        SetScratchpadMode(isEditing: false);
+    }
+
+    private void ScratchpadPreviewBox_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        SetScratchpadMode(isEditing: true);
+        ScratchpadBox.Focus();
+    }
+
+    private void ScratchpadBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
+        var shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+        var alt = (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt;
+
+        if (ctrl && !shift && !alt && (e.Key == Key.Enter || e.Key == Key.Return))
+        {
+            e.Handled = true;
+            BtnScratchpadApplyPreview_Click(sender, e);
+            return;
+        }
+
+        if (ctrl && shift && !alt && e.Key == Key.C)
+        {
+            e.Handled = true;
+            WrapScratchpadSelectionAsMarkdownCode();
+            return;
+        }
+
+        HandleNoteFormatShortcut(
+            ScratchpadBox,
+            e,
+            ctrl,
+            shift,
+            alt,
+            BtnScratchpadBold,
+            null,
+            null,
+            BtnScratchpadHighlight);
+    }
+
+    private void ScratchpadBox_SelectionChanged(object sender, RoutedEventArgs e)
+    {
+        UpdateNoteFormatButtons(ScratchpadBox, BtnScratchpadBold, null, null, BtnScratchpadHighlight);
+    }
+
     private void ScratchpadBox_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (_isInitializingSession) return;
-        _sessionData.ScratchpadText = ScratchpadBox.Text;
+        if (ScratchpadPlaceholder is not null && _isScratchpadEditing)
+        {
+            UpdateNotePlaceholder(ScratchpadBox, ScratchpadPlaceholder);
+        }
+        UpdateScratchpadCodeIndicator();
+        if (_isInitializingSession || _suppressScratchpadSync) return;
+        SyncActiveScratchpadFromEditor();
+    }
+
+    private void ScratchpadBox_Pasting(object sender, DataObjectPastingEventArgs e)
+    {
+        if (sender is not RichTextBox rtb) return;
+        e.CancelCommand();
+        e.Handled = true;
+
+        if (!e.DataObject.GetDataPresent(DataFormats.UnicodeText)) return;
+        var text = e.DataObject.GetData(DataFormats.UnicodeText) as string;
+        if (string.IsNullOrEmpty(text)) return;
+
+        var wasBold = IsSelectionFormatted(rtb, NoteFormatKind.Bold);
+        var wasHighlight = IsSelectionFormatted(rtb, NoteFormatKind.Highlight);
+        rtb.Selection.Text = text.Replace("\r\n", "\n");
+        rtb.Selection.ApplyPropertyValue(TextElement.FontWeightProperty, wasBold ? FontWeights.Bold : FontWeights.Normal);
+        rtb.Selection.ApplyPropertyValue(TextElement.FontStyleProperty, FontStyles.Normal);
+        rtb.Selection.ApplyPropertyValue(Inline.TextDecorationsProperty, null);
+        rtb.Selection.ApplyPropertyValue(TextElement.FontFamilyProperty, rtb.FontFamily);
+        rtb.Selection.ApplyPropertyValue(TextElement.BackgroundProperty, wasHighlight ? NoteHighlightBrush : Brushes.Transparent);
+        rtb.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, rtb.Foreground ?? Brushes.White);
+        rtb.CaretPosition = rtb.Selection.End;
+        UpdateScratchpadCodeIndicator();
+    }
+
+    private void BtnScratchpadBold_Click(object sender, RoutedEventArgs e)
+        => ToggleNoteFormat(ScratchpadBox, NoteFormatKind.Bold, BtnScratchpadBold, null, null, BtnScratchpadHighlight);
+
+    private void BtnScratchpadHighlight_Click(object sender, RoutedEventArgs e)
+        => ToggleNoteFormat(ScratchpadBox, NoteFormatKind.Highlight, BtnScratchpadBold, null, null, BtnScratchpadHighlight);
+
+    private void BtnScratchpadCode_Click(object sender, RoutedEventArgs e)
+    {
+        WrapScratchpadSelectionAsMarkdownCode();
+        ScratchpadBox.Focus();
+    }
+
+    private void WrapScratchpadSelectionAsMarkdownCode()
+    {
+        var selected = (ScratchpadBox.Selection.Text ?? string.Empty).Replace("\r\n", "\n");
+        if (string.IsNullOrEmpty(selected))
+        {
+            const string template = "```\n\n```";
+            ScratchpadBox.Selection.Text = template;
+            ScratchpadBox.CaretPosition = GetTextPointerAtCharOffset(ScratchpadBox.Selection.Start, 4);
+        }
+        else if (selected.Contains('\n'))
+        {
+            ScratchpadBox.Selection.Text = $"```\n{selected.Trim('\n')}\n```";
+            ScratchpadBox.CaretPosition = ScratchpadBox.Selection.End;
+        }
+        else
+        {
+            ScratchpadBox.Selection.Text = $"`{selected}`";
+            ScratchpadBox.CaretPosition = ScratchpadBox.Selection.End;
+        }
+        UpdateScratchpadCodeIndicator();
+    }
+
+    private void UpdateScratchpadCodeIndicator()
+    {
+        if (ScratchpadBox is null || ScratchpadCardBorder is null || ScratchpadCodeStatusBadge is null) return;
+
+        var (text, _) = ExtractNoteContent(ScratchpadBox.Document);
+        if (string.IsNullOrEmpty(text))
+        {
+            ScratchpadCodeStatusBadge.Visibility = Visibility.Collapsed;
+            ScratchpadCardBorder.BorderBrush = (Brush)Resources["BorderBrushSubtle"];
+            return;
+        }
+
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        bool hasBackticks = text.Contains('`', StringComparison.Ordinal);
+        int detectedCodeLines = lines.Count(LooksLikeCodeLine);
+
+        if (hasBackticks || detectedCodeLines > 0)
+        {
+            ScratchpadCodeStatusText.Text = detectedCodeLines > 0
+                ? $"</> Kod ({detectedCodeLines} satır)"
+                : "</> Kod İçeriyor";
+            ScratchpadCodeStatusBadge.Visibility = Visibility.Visible;
+            ScratchpadCardBorder.BorderBrush = NoteCodeBlockAccentBrush;
+        }
+        else
+        {
+            ScratchpadCodeStatusBadge.Visibility = Visibility.Collapsed;
+            ScratchpadCardBorder.BorderBrush = (Brush)Resources["BorderBrushSubtle"];
+        }
+    }
+
+    private static readonly Regex ScratchpadCodeLineRegex = new(
+        @"^(\s*(?:```|git\s+|dotnet\s+|npm\s+|npx\s+|yarn\s+|pnpm\s+|pip\s+|python\s+|node\s+|cd\s+|ls(?:\s|$)|dir(?:\s|$)|mkdir\s+|rm\s+|cp\s+|mv\s+|cat\s+|grep\s+|curl\s+|wget\s+|ssh\s+|scp\s+|docker\s+|kubectl\s+|powershell(?:\.exe)?\s+|pwsh(?:\.exe)?\s+|winget\s+|choco\s+|gh\s+|sudo\s+|public\s+|private\s+|protected\s+|internal\s+|class\s+|struct\s+|record\s+|interface\s+|namespace\s+|using\s+|import\s+|export\s+|function\s+|const\s+|let\s+|var\s+|async\s+|def\s+|SELECT\s+|INSERT\s+|UPDATE\s+|DELETE\s+|CREATE\s+|#!/|<[A-Za-z][^>]*>)|.*(?:=>|&&|\|\||;\s*$|{\s*$|^\s*}\s*|\w+\([^)]*\)\s*;?\s*$))",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static bool LooksLikeCodeLine(string line)
+    {
+        var t = line.Trim();
+        if (string.IsNullOrEmpty(t)) return false;
+        if (t.StartsWith("# ", StringComparison.Ordinal) ||
+            t.StartsWith("## ", StringComparison.Ordinal) ||
+            t.StartsWith("### ", StringComparison.Ordinal) ||
+            t.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            t.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        return ScratchpadCodeLineRegex.IsMatch(line);
+    }
+
+    private void BtnCopyScratchpad_Click(object sender, RoutedEventArgs e)
+    {
+        var (text, _) = ExtractNoteContent(ScratchpadBox.Document);
+        if (!string.IsNullOrEmpty(text))
+        {
+            try { Clipboard.SetText(text); } catch { }
+        }
+    }
+
+    private void BtnScratchpadToTerminal_Click(object sender, RoutedEventArgs e)
+    {
+        var (text, _) = ExtractNoteContent(ScratchpadBox.Document);
+        if (string.IsNullOrWhiteSpace(text)) return;
+
+        var lines = text.Replace("\r\n", "\n")
+            .Split('\n')
+            .Where(l => !l.Trim().StartsWith("```", StringComparison.Ordinal) &&
+                        !NoteMarkdownHeadingRegex.IsMatch(l.Trim()))
+            .Select(StripInlineShellComment)
+            .Where(l => !string.IsNullOrEmpty(l))
+            .ToList();
+
+        var cmdLines = lines.Where(LooksLikeCodeLine).ToList();
+        var chosen = cmdLines.Count > 0 ? cmdLines : lines;
+        var commandText = string.Join("; ", chosen);
+        if (string.IsNullOrEmpty(commandText)) return;
+
+        if (TerminalDrawer.Visibility != Visibility.Visible)
+            ToggleTerminalDrawer();
+        TerminalInputBox.Text = commandText;
+        TerminalInputBox.Focus();
+        TerminalInputBox.CaretIndex = TerminalInputBox.Text.Length;
     }
 
     private void BtnScratchpadToNote_Click(object sender, RoutedEventArgs e)
     {
-        var txt = ScratchpadBox.Text.Trim();
+        var (txt, runs) = ExtractNoteContent(ScratchpadBox.Document);
         if (string.IsNullOrEmpty(txt)) return;
-        AddStickyNoteFromWeb(txt, string.Empty, boldFirstLine: false);
+
+        var title = ScratchpadTitleBox?.Text?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(title) && _activeScratchpad is { IsCustomTitle: true })
+        {
+            title = _activeScratchpad.Title;
+        }
+
+        string[] palette = ["#FEF08A", "#BBF7D0", "#BAE6FD", "#FBCFE8", "#DDD6FE"];
+        InsertNoteRespectingPin(new StickyNoteItem
+        {
+            Title = title,
+            Text = txt,
+            Runs = runs,
+            ColorHex = palette[_notes.Count % palette.Length]
+        });
+        SaveCurrentSessionState();
     }
 
     private void BtnCopyClipboardEntry_Click(object sender, RoutedEventArgs e)
