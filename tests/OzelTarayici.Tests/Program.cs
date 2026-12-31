@@ -102,5 +102,16 @@ Assert(StickyNoteSecretParser.FindSecretSpans("https://example.com/login").Count
     Assert(ok, "StripSecretsForSearch hides secrets while keeping title, label, and fenced code", stripped);
 }
 
+// 8. Checklist-stripped line & URL adjacency
+AssertSingleSecret("Wifi Şifre: Abc!99", "Abc!99", "Wifi Şifre: ", "Checklist-stripped line preserves label and detects secret");
+{
+    var line = "https://site.com ||tok123|| giris";
+    var spans = StickyNoteSecretParser.FindSecretSpans(line);
+    var ok = spans.Count == 1 &&
+             spans[0].SecretValue == "tok123" &&
+             line[..spans[0].Start] == "https://site.com ";
+    Assert(ok, "URL remains intact when followed by ||secret||");
+}
+
 Console.WriteLine($"Summary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

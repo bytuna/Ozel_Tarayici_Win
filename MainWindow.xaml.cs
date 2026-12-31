@@ -3275,7 +3275,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var query = NoteSearchBox?.Text?.Trim() ?? string.Empty;
         if (!string.IsNullOrEmpty(query) &&
             !(note.Title ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase) &&
-            !(note.Text ?? string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase))
+            !StickyNoteSecretParser.StripSecretsForSearch(note.Text).Contains(query, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -3923,56 +3923,84 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 p.Inlines.Add(new InlineUIContainer(cb) { BaselineAlignment = BaselineAlignment.Center });
             }
 
+            var linePlain = string.Concat(lineRuns.Select(r => r.Text));
+            var protectedRanges = new List<(int Start, int Length)>();
+            int runOffset = 0;
             foreach (var seg in lineRuns)
             {
-                var text = seg.Text;
-                if (string.IsNullOrEmpty(text)) continue;
-
-                var weight = seg.IsBold ? FontWeights.Bold : FontWeights.Normal;
-                var style = seg.IsItalic ? FontStyles.Italic : FontStyles.Normal;
-                var decorations = BuildTextDecorations(seg.IsUnderline, isChecklistLine && isChecklistChecked);
-                var checkedFg = isChecklistLine && isChecklistChecked ? NoteCheckedBrush : null;
-
-                if (seg.IsCode)
+                if (seg.IsCode && !string.IsNullOrEmpty(seg.Text))
                 {
-                    p.Inlines.Add(CreateNoteSegmentRun(text, weight, style, isCode: true, isHighlight: false, decorations, checkedFg));
-                    continue;
+                    protectedRanges.Add((runOffset, seg.Text.Length));
                 }
+                runOffset += seg.Text?.Length ?? 0;
+            }
 
-                // Normal metin içindeki `satır içi kod` bölümlerini ayırarak özel vurgula
-                int pos = 0;
-                foreach (Match codeMatch in NoteInlineBacktickRegex.Matches(text))
+            var secretSpans = StickyNoteSecretParser.FindSecretSpans(
+                linePlain,
+                protectedRanges.Count > 0 ? protectedRanges : null);
+
+            if (secretSpans.Count == 0)
+            {
+                AppendNoteRunsToParagraph(p.Inlines, lineRuns, isChecklistLine, isChecklistChecked, hostRichTextBox);
+            }
+            else
+            {
+                int linePos = 0;
+                foreach (var span in secretSpans)
                 {
-                    if (codeMatch.Index > pos)
+                    if (span.Start > linePos)
                     {
-                        AppendTextWithLinks(
-                            p.Inlines,
-                            text[pos..codeMatch.Index],
-                            weight,
-                            style,
-                            seg.IsHighlight,
-                            decorations,
-                            checkedFg,
-                            hostRichTextBox);
+                        var prefixRuns = SliceLineRuns(lineRuns, linePos, span.Start - linePos);
+                        AppendNoteRunsToParagraph(p.Inlines, prefixRuns, isChecklistLine, isChecklistChecked, hostRichTextBox);
                     }
 
-                    p.Inlines.Add(CreateNoteSegmentRun(
-                        codeMatch.Groups[1].Value,
-                        weight,
-                        style,
-                        isCode: true,
-                        isHighlight: false,
-                        decorations,
-                        checkedFg));
-
-                    pos = codeMatch.Index + codeMatch.Length;
+                    p.Inlines.Add(CreateStickyNoteSecretInline(span.SecretValue, hostRichTextBox));
+                    linePos = span.Start + span.Length;
                 }
 
-                if (pos < text.Length)
+                if (linePos < linePlain.Length)
+                {
+                    var suffixRuns = SliceLineRuns(lineRuns, linePos, linePlain.Length - linePos);
+                    AppendNoteRunsToParagraph(p.Inlines, suffixRuns, isChecklistLine, isChecklistChecked, hostRichTextBox);
+                }
+            }
+
+            doc.Blocks.Add(p);
+        }
+    }
+
+    private void AppendNoteRunsToParagraph(
+        InlineCollection inlines,
+        List<StickyNoteRun> runs,
+        bool isChecklistLine,
+        bool isChecklistChecked,
+        RichTextBox? hostRichTextBox)
+    {
+        foreach (var seg in runs)
+        {
+            var text = seg.Text;
+            if (string.IsNullOrEmpty(text)) continue;
+
+            var weight = seg.IsBold ? FontWeights.Bold : FontWeights.Normal;
+            var style = seg.IsItalic ? FontStyles.Italic : FontStyles.Normal;
+            var decorations = BuildTextDecorations(seg.IsUnderline, isChecklistLine && isChecklistChecked);
+            var checkedFg = isChecklistLine && isChecklistChecked ? NoteCheckedBrush : null;
+
+            if (seg.IsCode)
+            {
+                inlines.Add(CreateNoteSegmentRun(text, weight, style, isCode: true, isHighlight: false, decorations, checkedFg));
+                continue;
+            }
+
+            // Normal metin içindeki `satır içi kod` bölümlerini ayırarak özel vurgula
+            int pos = 0;
+            foreach (Match codeMatch in NoteInlineBacktickRegex.Matches(text))
+            {
+                if (codeMatch.Index > pos)
                 {
                     AppendTextWithLinks(
-                        p.Inlines,
-                        text[pos..],
+                        inlines,
+                        text[pos..codeMatch.Index],
                         weight,
                         style,
                         seg.IsHighlight,
@@ -3980,10 +4008,220 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                         checkedFg,
                         hostRichTextBox);
                 }
+
+                inlines.Add(CreateNoteSegmentRun(
+                    codeMatch.Groups[1].Value,
+                    weight,
+                    style,
+                    isCode: true,
+                    isHighlight: false,
+                    decorations,
+                    checkedFg));
+
+                pos = codeMatch.Index + codeMatch.Length;
             }
 
-            doc.Blocks.Add(p);
+            if (pos < text.Length)
+            {
+                AppendTextWithLinks(
+                    inlines,
+                    text[pos..],
+                    weight,
+                    style,
+                    seg.IsHighlight,
+                    decorations,
+                    checkedFg,
+                    hostRichTextBox);
+            }
         }
+    }
+
+    private static List<StickyNoteRun> SliceLineRuns(List<StickyNoteRun> lineRuns, int sliceStart, int sliceLength)
+    {
+        var result = new List<StickyNoteRun>();
+        if (sliceLength <= 0) return result;
+
+        int sliceEnd = sliceStart + sliceLength;
+        int cursor = 0;
+        foreach (var run in lineRuns)
+        {
+            var text = run.Text ?? string.Empty;
+            int runStart = cursor;
+            int runEnd = runStart + text.Length;
+            cursor = runEnd;
+
+            if (runEnd <= sliceStart) continue;
+            if (runStart >= sliceEnd) break;
+
+            int overlapStart = Math.Max(runStart, sliceStart) - runStart;
+            int overlapEnd = Math.Min(runEnd, sliceEnd) - runStart;
+            if (overlapEnd > overlapStart)
+            {
+                result.Add(run.CloneWithText(text[overlapStart..overlapEnd]));
+            }
+        }
+
+        return result;
+    }
+
+    private static readonly Brush NoteSecretMaskedBgBrush = CreateFrozenBrush("#2264748B");
+    private static readonly Brush NoteSecretRevealedBgBrush = CreateFrozenBrush("#3338BDF8");
+    private static readonly Brush NoteSecretBorderBrush = CreateFrozenBrush("#5564748B");
+    private static readonly Brush NoteSecretRevealedBorderBrush = CreateFrozenBrush("#990284C7");
+
+    private InlineUIContainer CreateStickyNoteSecretInline(string secretValue, RichTextBox? hostRichTextBox)
+    {
+        var textBrush = hostRichTextBox?.Foreground ?? NoteCheckedBrush;
+        const string maskedPlaceholder = "••••••••";
+        bool isRevealed = false;
+
+        var secretText = new TextBlock
+        {
+            Text = maskedPlaceholder,
+            FontFamily = NoteCodeFont,
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = textBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 5, 0)
+        };
+
+        var eyeBtn = new Button
+        {
+            Content = "👁",
+            FontSize = 11,
+            Padding = new Thickness(3, 0, 3, 0),
+            Background = Brushes.Transparent,
+            Foreground = textBrush,
+            BorderThickness = new Thickness(0),
+            Cursor = Cursors.Hand,
+            Opacity = 0.75,
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "Şifreyi göster (15 sn sonra otomatik gizlenir)"
+        };
+
+        var copyBtn = new Button
+        {
+            Content = "📋",
+            FontSize = 11,
+            Padding = new Thickness(3, 0, 2, 0),
+            Background = Brushes.Transparent,
+            Foreground = textBrush,
+            BorderThickness = new Thickness(0),
+            Cursor = Cursors.Hand,
+            Opacity = 0.75,
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "Şifreyi açmadan panoya kopyala"
+        };
+
+        var buttonsPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        buttonsPanel.Children.Add(eyeBtn);
+        buttonsPanel.Children.Add(copyBtn);
+
+        var pillGrid = new Grid();
+        pillGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        pillGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(secretText, 0);
+        Grid.SetColumn(buttonsPanel, 1);
+        pillGrid.Children.Add(secretText);
+        pillGrid.Children.Add(buttonsPanel);
+
+        var pillBorder = new Border
+        {
+            Background = NoteSecretMaskedBgBrush,
+            BorderBrush = NoteSecretBorderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(6, 1, 4, 1),
+            Margin = new Thickness(2, 0, 2, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = pillGrid
+        };
+
+        if (hostRichTextBox is not null)
+        {
+            void ApplyMaxWidth()
+            {
+                var w = hostRichTextBox.ActualWidth;
+                if (w > 60)
+                    pillBorder.MaxWidth = Math.Max(140, w - 24);
+            }
+            ApplyMaxWidth();
+
+            var weakBorder = new WeakReference<Border>(pillBorder);
+            SizeChangedEventHandler? sizeHandler = null;
+            sizeHandler = (_, _) =>
+            {
+                if (weakBorder.TryGetTarget(out var target))
+                {
+                    var w = hostRichTextBox.ActualWidth;
+                    if (w > 60)
+                        target.MaxWidth = Math.Max(140, w - 24);
+                }
+                else
+                {
+                    hostRichTextBox.SizeChanged -= sizeHandler;
+                }
+            };
+            hostRichTextBox.SizeChanged += sizeHandler;
+        }
+
+        var autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        var copyFeedbackTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.2) };
+
+        void SetRevealed(bool reveal)
+        {
+            isRevealed = reveal;
+            secretText.Text = reveal ? secretValue : maskedPlaceholder;
+            pillBorder.Background = reveal ? NoteSecretRevealedBgBrush : NoteSecretMaskedBgBrush;
+            pillBorder.BorderBrush = reveal ? NoteSecretRevealedBorderBrush : NoteSecretBorderBrush;
+            eyeBtn.Opacity = reveal ? 1.0 : 0.75;
+            eyeBtn.ToolTip = reveal
+                ? "Şifreyi gizle"
+                : "Şifreyi göster (15 sn sonra otomatik gizlenir)";
+
+            autoHideTimer.Stop();
+            if (reveal)
+            {
+                autoHideTimer.Start();
+            }
+        }
+
+        autoHideTimer.Tick += (_, _) => SetRevealed(false);
+        copyFeedbackTimer.Tick += (_, _) =>
+        {
+            copyFeedbackTimer.Stop();
+            copyBtn.Content = "📋";
+        };
+
+        eyeBtn.Click += (_, _) => SetRevealed(!isRevealed);
+        copyBtn.Click += (_, _) =>
+        {
+            try
+            {
+                Clipboard.SetText(secretValue);
+            }
+            catch
+            {
+                return;
+            }
+            copyBtn.Content = "✓";
+            copyFeedbackTimer.Stop();
+            copyFeedbackTimer.Start();
+        };
+
+        pillBorder.Unloaded += (_, _) =>
+        {
+            autoHideTimer.Stop();
+            copyFeedbackTimer.Stop();
+        };
+
+        return new InlineUIContainer(pillBorder) { BaselineAlignment = BaselineAlignment.Center };
     }
 
     private static bool IsWholeLineFormattedAsCode(List<StickyNoteRun> lineRuns, string rawLinePlain)
