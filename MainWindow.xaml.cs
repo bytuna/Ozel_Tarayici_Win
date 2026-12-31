@@ -3862,15 +3862,52 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                     FontWeight = FontWeights.Bold,
                     FontSize = level switch { 1 => 15.5, 2 => 14.5, _ => 13.5 }
                 };
-                AppendTextWithLinks(
-                    headingPara.Inlines,
-                    headingText,
-                    FontWeights.Bold,
-                    FontStyles.Normal,
-                    isHighlight: false,
-                    decorations: null,
-                    foreground: null,
-                    hostRichTextBox);
+                var headingSecretSpans = StickyNoteSecretParser.FindSecretSpans(headingText);
+                if (headingSecretSpans.Count == 0)
+                {
+                    AppendTextWithLinks(
+                        headingPara.Inlines,
+                        headingText,
+                        FontWeights.Bold,
+                        FontStyles.Normal,
+                        isHighlight: false,
+                        decorations: null,
+                        foreground: null,
+                        hostRichTextBox);
+                }
+                else
+                {
+                    int hPos = 0;
+                    foreach (var span in headingSecretSpans)
+                    {
+                        if (span.Start > hPos)
+                        {
+                            AppendTextWithLinks(
+                                headingPara.Inlines,
+                                headingText[hPos..span.Start],
+                                FontWeights.Bold,
+                                FontStyles.Normal,
+                                isHighlight: false,
+                                decorations: null,
+                                foreground: null,
+                                hostRichTextBox);
+                        }
+                        headingPara.Inlines.Add(CreateStickyNoteSecretInline(span.SecretValue, hostRichTextBox));
+                        hPos = span.Start + span.Length;
+                    }
+                    if (hPos < headingText.Length)
+                    {
+                        AppendTextWithLinks(
+                            headingPara.Inlines,
+                            headingText[hPos..],
+                            FontWeights.Bold,
+                            FontStyles.Normal,
+                            isHighlight: false,
+                            decorations: null,
+                            foreground: null,
+                            hostRichTextBox);
+                    }
+                }
                 doc.Blocks.Add(headingPara);
                 continue;
             }

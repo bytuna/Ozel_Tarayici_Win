@@ -28,28 +28,6 @@ public static class StickyNoteSecretParser
         if (string.IsNullOrEmpty(line))
             return Array.Empty<NoteSecretSpan>();
 
-        var keywordMatch = KeywordSecretRegex.Match(line);
-        if (keywordMatch.Success)
-        {
-            var valueGroup = keywordMatch.Groups[1];
-            var trimmed = valueGroup.Value.TrimEnd();
-            if (!string.IsNullOrWhiteSpace(trimmed))
-            {
-                var secretValue = trimmed;
-                if (secretValue.Length > 4 &&
-                    secretValue.StartsWith("||", StringComparison.Ordinal) &&
-                    secretValue.EndsWith("||", StringComparison.Ordinal))
-                {
-                    secretValue = secretValue[2..^2];
-                }
-
-                if (!string.IsNullOrWhiteSpace(secretValue))
-                {
-                    return [new NoteSecretSpan(valueGroup.Index, trimmed.Length, secretValue)];
-                }
-            }
-        }
-
         List<(int Start, int End)>? blocked = null;
         if (protectedRanges is { Count: > 0 })
         {
@@ -67,6 +45,33 @@ public static class StickyNoteSecretParser
             blocked.Add((btMatch.Index, btMatch.Index + btMatch.Length));
         }
 
+        NoteSecretSpan? keywordSpan = null;
+        var keywordMatch = KeywordSecretRegex.Match(line);
+        if (keywordMatch.Success)
+        {
+            var valueGroup = keywordMatch.Groups[1];
+            bool labelIsProtected = OverlapsAny(keywordMatch.Index, valueGroup.Index, blocked);
+            if (!labelIsProtected)
+            {
+                var trimmed = valueGroup.Value.TrimEnd();
+                if (!string.IsNullOrWhiteSpace(trimmed))
+                {
+                    var secretValue = trimmed;
+                    if (secretValue.Length > 4 &&
+                        secretValue.StartsWith("||", StringComparison.Ordinal) &&
+                        secretValue.EndsWith("||", StringComparison.Ordinal))
+                    {
+                        secretValue = secretValue[2..^2];
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(secretValue))
+                    {
+                        keywordSpan = new NoteSecretSpan(valueGroup.Index, trimmed.Length, secretValue);
+                    }
+                }
+            }
+        }
+
         List<NoteSecretSpan>? spans = null;
         foreach (Match m in InlineSpoilerRegex.Matches(line))
         {
@@ -79,8 +84,21 @@ public static class StickyNoteSecretParser
             if (OverlapsAny(s, e, blocked))
                 continue;
 
+            if (keywordSpan is { } ks && s < ks.Start + ks.Length && e > ks.Start)
+                continue;
+
             spans ??= new List<NoteSecretSpan>();
             spans.Add(new NoteSecretSpan(s, m.Length, inner));
+        }
+
+        if (keywordSpan is { } foundKeyword)
+        {
+            if (spans is null)
+                return [foundKeyword];
+
+            spans.Add(foundKeyword);
+            spans.Sort((a, b) => a.Start.CompareTo(b.Start));
+            return spans;
         }
 
         return spans is not null ? spans : Array.Empty<NoteSecretSpan>();
@@ -93,7 +111,6 @@ public static class StickyNoteSecretParser
 
         var lines = text.Replace("\r\n", "\n").Split('\n');
         var sb = new StringBuilder(text.Length);
-        bool inFencedCode = false;
 
         for (int i = 0; i < lines.Length; i++)
         {
@@ -101,20 +118,35 @@ public static class StickyNoteSecretParser
             var line = lines[i];
             var trimmed = line.Trim();
 
+            // Mirror BuildNoteDocument's fenced-code rules so search redaction matches card masking.
             if (trimmed.StartsWith("```", StringComparison.Ordinal))
             {
-                if (!(trimmed.Length > 6 && trimmed.EndsWith("```", StringComparison.Ordinal)))
+                if (trimmed.Length > 6 && trimmed.EndsWith("```", StringComparison.Ordinal))
                 {
-                    inFencedCode = !inFencedCode;
+                    sb.Append(line);
+                    continue;
                 }
-                sb.Append(line);
-                continue;
-            }
 
-            if (inFencedCode)
-            {
-                sb.Append(line);
-                continue;
+                int closeIdx = -1;
+                for (int j = i + 1; j < lines.Length; j++)
+                {
+                    if (lines[j].Trim().StartsWith("```", StringComparison.Ordinal))
+                    {
+                        closeIdx = j;
+                        break;
+                    }
+                }
+
+                if (closeIdx >= 0)
+                {
+                    sb.Append(line);
+                    for (int j = i + 1; j <= closeIdx; j++)
+                    {
+                        sb.Append('\n').Append(lines[j]);
+                    }
+                    i = closeIdx;
+                    continue;
+                }
             }
 
             var spans = FindSecretSpans(line);

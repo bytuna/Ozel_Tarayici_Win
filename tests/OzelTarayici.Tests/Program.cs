@@ -113,5 +113,52 @@ AssertSingleSecret("Wifi Şifre: Abc!99", "Abc!99", "Wifi Şifre: ", "Checklist-
     Assert(ok, "URL remains intact when followed by ||secret||");
 }
 
+// 9. Fix-pass regression tests (Important #1, #2, #4 + Review Focus coverage)
+Assert(StickyNoteSecretParser.FindSecretSpans("`password = \"123\"`").Count == 0,
+    "Keyword inside inline backticks is not masked");
+Assert(StickyNoteSecretParser.FindSecretSpans("Kod: `password = \"123\"` kontrol").Count == 0,
+    "Keyword inside inline backticks mid-line is not masked");
+Assert(StickyNoteSecretParser.FindSecretSpans("password = \"123\"", [(0, 16)]).Count == 0,
+    "Keyword inside protectedRange (StickyNoteRun.IsCode) is not masked");
+
+{
+    var line = "Kullanıcı: ||ali|| Şifre: veli";
+    var spans = StickyNoteSecretParser.FindSecretSpans(line);
+    var ok = spans.Count == 2 &&
+             spans[0].SecretValue == "ali" &&
+             spans[1].SecretValue == "veli" &&
+             spans[0].Start < spans[1].Start;
+    Assert(ok, "Preceding ||secret|| and trailing keyword secret both detected in order",
+        $"count={spans.Count}");
+}
+
+{
+    var unclosedFence = "```\nnot closed\nŞifre: gizli123";
+    var stripped = StickyNoteSecretParser.StripSecretsForSearch(unclosedFence);
+    Assert(!stripped.Contains("gizli123", StringComparison.Ordinal),
+        "StripSecretsForSearch redacts secrets after unclosed ``` fence", stripped);
+}
+
+{
+    var singleLineClose = "```\ncode\n```foo```\nŞifre: gizli123";
+    var stripped = StickyNoteSecretParser.StripSecretsForSearch(singleLineClose);
+    Assert(!stripped.Contains("gizli123", StringComparison.Ordinal),
+        "StripSecretsForSearch closes fence on ```foo``` line matching BuildNoteDocument", stripped);
+}
+
+{
+    var trPrev = CultureInfo.CurrentCulture;
+    try
+    {
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+        AssertSingleSecret("şifrem = xyz", "xyz", "şifrem = ", "Turkish sifrem with equals under tr-TR");
+        AssertSingleSecret("PAROLA: 999", "999", "PAROLA: ", "Turkish uppercase PAROLA under tr-TR");
+    }
+    finally
+    {
+        CultureInfo.CurrentCulture = trPrev;
+    }
+}
+
 Console.WriteLine($"Summary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;
