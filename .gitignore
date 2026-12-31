@@ -7,3 +7,5 @@ publish_v*/
 *.pdb
 .vs/
 .vscode/
+.worktrees/
+.superpowers/
